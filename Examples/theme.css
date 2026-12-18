@@ -1,0 +1,9 @@
+body { background: #f6f3eb; color: #163346; margin: 0; }
+main { max-width: 780px; margin: 40px auto; padding: 0 22px; }
+.hero { background: #133652; color: white; padding: 36px; border-radius: 20px; }
+.label { color: #a3e2de; font-size: 13px; font-weight: bold; }
+h1 { font-size: 44px; }
+h2 { margin-top: 24px; }
+.routes { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+section { background: #fff; padding: 22px; border-radius: 14px; }
+button { background: #9be0d0; padding: 14px; width: 170px; text-align: center; border-radius: 8px; margin-top: 14px; }

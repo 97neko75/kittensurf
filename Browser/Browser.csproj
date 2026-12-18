@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup>
+  <OutputType>WinExe</OutputType>
+  <AssemblyName>kittensurf</AssemblyName>
+  <TargetFramework>net10.0-windows</TargetFramework>
+  <UseWindowsForms>true</UseWindowsForms>
+  <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+  <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+  <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+</PropertyGroup>
+<ItemGroup><ProjectReference Include="../Engine/Engine.csproj"/></ItemGroup>
+<ItemGroup><EmbeddedResource Include="Shaders/page.spv" LogicalName="page.spv"/></ItemGroup>
+</Project>

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>书架 · kittensurf</title>
+<style>
+body{background:#f6f4ed;color:#232f38;font:16px/1.6 sans-serif;margin:0}
+main{max-width:920px;margin:6vh auto;padding:0 28px}
+header{background:#103f42;color:white;border-radius:16px;padding:26px 32px}
+h1{font-size:clamp(24px,4vw,38px);margin:4px 0 14px}
+input{width:100%;height:44px;border-radius:8px;color:#162f31}
+#count{margin:24px 0 12px;font-weight:bold}
+#books{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+article{background:#fff;border:1px solid #dcded4;border-radius:10px;padding:20px;min-height:106px}
+article[data-topic="科学"]{background:#dcebe0}
+h2{font-size:20px;margin:0 0 8px}
+small{color:#546966;font-size:14px}
+@media(max-width:760px){#books{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:490px){#books{grid-template-columns:1fr}}
+</style>
+</head>
+<body><main>
+<header><small style="color:#c2ddce">KITTENSURF　/　离线书架</small>
+<h1>想读点什么？</h1>
+<input id="search" type="search" placeholder="按书名、作者或分类筛选，例如“科学”"></header>
+<div id="count">正在整理书架…</div><section id="books"></section>
+<script id="data" type="application/json">
+[{"title":"天工开物","author":"宋应星","topic":"科学"},{"title":"山海经","author":"佚名","topic":"地理"},{"title":"浮生六记","author":"沈复","topic":"文学"},{"title":"水经注","author":"郦道元","topic":"地理"},{"title":"九章算术","author":"佚名","topic":"科学"},{"title":"小窗幽记","author":"陈继儒","topic":"文学"}]
+</script>
+<script>
+document.addEventListener('DOMContentLoaded',()=>{
+    const books=JSON.parse(document.querySelector('#data').textContent);
+    const search=document.querySelector('#search');
+    const list=document.querySelector('#books');
+    const count=document.querySelector('#count');
+    const render=()=>{
+        const term=search.value.trim();
+        const selected=books.filter(book=>(book.title+book.author+book.topic).includes(term));
+        count.textContent=selected.length ? '共 '+selected.length+' 本' : '没有匹配的书，换个词试试。';
+        list.replaceChildren();
+        for (const book of selected) {
+            const card=document.createElement('article');
+            const title=document.createElement('h2');
+            const byline=document.createElement('small');
+            card.dataset.topic=book.topic;
+            title.textContent=book.title;
+            byline.textContent=book.author+'　/　'+book.topic;
+            card.append(title,byline);
+            list.append(card);
+        }
+    };
+    search.addEventListener('input',render);
+    render();
+});
+</script></main></body></html>

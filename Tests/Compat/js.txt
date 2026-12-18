@@ -1,0 +1,101 @@
+(1+2)*4
+2**3**2
+5&3
+8>>2
+(3<<2)|1
+~2
+5^3
+0xff+0b10
+1e3+2
+1_000+1
+'3'==3
+'3'===3
+null==undefined
+null??3
+true+1
+'5'-2
++'42'
+!0
+'abc'<'b'
+typeof missing
+typeof null
+Boolean('0')
+Number(null)
+String(false)
+parseInt('11px',10)
+parseInt('ff',16)
+parseFloat('3.5em')
+Number.isNaN(NaN)
+Number.isFinite(2)
+Number.isInteger(3.5)
+Math.max(1,3,2)
+Math.trunc(-2.5)
+Math.sign(-4)
+Math.hypot(3,4)
+Math.log2(8)
+Math.cbrt(27)
+(2.5).toFixed(2)
+(255).toString(16)
+'ABC'.toLowerCase()
+'  x  '.trim()
+'hello'.slice(-2)
+'hello'.substring(4,1)
+'hello'.at(-1)
+'abc'.charCodeAt(1)
+'🐈'.codePointAt(0)
+String.fromCharCode(65,66)
+String.fromCodePoint(128008)
+'hi'.padStart(5,'ab')
+'hi'.padEnd(4,'.')
+'abca'.lastIndexOf('a')
+'abab'.replaceAll('a','x')
+'aa'.repeat(2)
+'x,y,z'.split(',',2).join('-')
+'abc'.includes('a',1)
+'abc'.startsWith('b',1)
+'abc'.endsWith('b',2)
+[1,2,3].map(x=>x*2).join()
+[1,2,3].filter(x=>x>1).join()
+[1,2,3].reduce((a,b)=>a+b,0)
+[1,2].find(x=>x>1)
+[1,2].findIndex(x=>x===2)
+[1,2,3].findLast(x=>x<3)
+[2,4].every(x=>x%2===0)
+[1,2].some(x=>x>2)
+[1,2].concat([3],4).join()
+[1,[2,[3]]].flat(2).join()
+[1,2].flatMap(x=>[x,x]).join()
+[3,1,2].sort((a,b)=>a-b).join()
+[2,1].toSorted().join()
+[1,2].toReversed().join()
+Array.from('abc',c=>c.toUpperCase()).join()
+Array.of(1,2).join()
+[1,null,3].join('-')
+[1,2][8]??9
+[1,2,1].lastIndexOf(1)
+[1,2].includes(1,1)
+Object.keys({a:1,b:2}).join()
+Object.entries({a:1,b:2})[1].join()
+Object.assign({a:1},{b:2}).b
+Object.fromEntries([['x',1]]).x
+Object.hasOwn({a:1},'a')
+JSON.parse('{"x":2}').x
+JSON.stringify({a:[1,2]})
+({a:1,...{a:2}}).a
+({x:null}).x?.foo??'ok'
+((x=4)=>x*2)()
+((...x)=>x.length)(1,2)
+((a,b)=>a+b)(...[1,2])
+(()=>{let x=1;x*=3;return x;})()
+(()=>{let x=0;for(let i=0;i<4;i++){x+=i;}return x;})()
+(()=>{let x=0;for(const a of [1,2]){x+=a;}return x;})()
+(()=>{try{throw 3;}catch(e){return e+1;}})()
+(()=>{class A{f(){return 4;}}return new A().f();})()
+new Set([1,2,2]).size
+new Map([['a',1]]).get('a')
+/a+/.test('baa')
+new Date(0).getUTCFullYear()
+typeof Symbol('x')
+typeof 42n
+encodeURIComponent('猫 &')
+decodeURIComponent('a%20b')

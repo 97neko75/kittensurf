@@ -1,0 +1,89 @@
+<!doctype html><html>
+<head><meta charset="utf-8"><title>星图实验室 · kittensurf</title>
+<style>
+body{margin:0;background:linear-gradient(#101b33,#182d48);color:#f4f6ff}
+main{max-width:940px;padding:26px 22px;margin:0 auto}
+nav{display:flex;justify-content:space-between;align-items:center}
+nav a{color:#a9e5db;width:170px;font-weight:bold;text-decoration:none}
+nav div{width:240px;text-align:right;color:#a0b4cb;font-family:monospace;font-size:14px}
+h1{font-size:34px;margin:20px 0 6px}
+.note{font-size:14px;color:#adbed4;margin-bottom:20px}
+.board{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.frame{grid-column:1 / -1;background:#0b162a;border-radius:18px;padding:12px}
+canvas{width:100%;display:block}
+button{background:#263e5d;border-radius:12px;padding:14px;text-align:center;font-weight:bold}
+button.primary{background:#91dfcb;color:#0b2633}
+button.active{background:#f6bf70;color:#241e31}
+.panel{grid-column:span 2;padding:14px;background:#213754;border-radius:12px}
+.panel + div{padding:14px;text-align:center;color:#91dfcb}
+details{margin-top:16px;color:#bdd4e3}
+@media (max-width:620px){
+ .board{grid-template-columns:1fr}
+ .panel{grid-column:span 1}
+ h1{font-size:26px}
+}
+</style></head>
+<body><main><nav><a href="kit://home/">← kittensurf</a><div>SKY LAB　 /　 04</div></nav>
+<h1>星图实验室</h1><div class="note">三条轨道，三种周期。切换速度，观察行星的相对位置。</div>
+<div class="board">
+<section class="frame"><canvas id="sky" width="900" height="360"></canvas></section>
+<button id="pause" class="primary" type="button">暂停</button>
+<button id="speed" type="button">加速 ×2</button>
+<button id="reset" type="button">回到起点</button>
+<div class="panel" id="state">正在运行</div><div>F8 切换显示滤镜</div>
+</div>
+<details><summary>关于这张星图</summary><p>轨道和周期是演示数据。Canvas 由 requestAnimationFrame 更新，按钮通过 DOM 事件控制。按 Ctrl + Shift + S 可保存当前视口。</p></details>
+</main>
+<script>
+const ctx=document.querySelector('#sky').getContext('2d');
+const pause=document.getElementById('pause');
+const speed=document.getElementById('speed');
+const state=document.getElementById('state');
+const colors=['#95e6d5','#ffc37b','#adb6ff'];
+const sizes=[8,12,6];
+let phase=0;
+let last=0;
+let rate=1;
+let running=true;
+let ticket=0;
+function dot(x,y,r,color){
+ ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();
+}
+function draw(){
+ ctx.clearRect(0,0,900,360);
+ ctx.fillStyle='#0b162a';ctx.fillRect(0,0,900,360);
+ ctx.fillStyle='#738bb0';
+ for(let j=1;j<80;j++){ctx.fillRect(j*113%900,j*j*37%360,2,2);}
+ ctx.save();ctx.translate(450,180);
+ ctx.globalAlpha=0.14;dot(0,0,54,'#ffbe64');dot(0,0,40,'#ffbe64');
+ ctx.globalAlpha=1;dot(0,0,26,'#ffda91');
+ for(let i=0;i<colors.length;i++){
+  let radius=110+i*123;
+  let a=phase/(1+i)+i*2;
+  ctx.save();ctx.scale(1,0.44);ctx.strokeStyle='#385376';ctx.lineWidth=2;
+  ctx.beginPath();ctx.arc(0,0,radius,0,Math.PI*2);ctx.stroke();ctx.restore();
+  dot(radius*Math.cos(a),0.44*radius*Math.sin(a),sizes[i],colors[i]);
+ }
+ ctx.restore();
+}
+function tick(time){
+ if(last>0){phase+=Math.min(80,time-last)*rate/1000;}
+ last=time;draw();ticket=requestAnimationFrame(tick);
+}
+function toggle(){
+ running=!running;
+ if(running){last=0;ticket=requestAnimationFrame(tick);pause.textContent='暂停';state.textContent='正在运行';}
+ else{cancelAnimationFrame(ticket);pause.textContent='继续';state.textContent='已暂停';}
+}
+function accelerate(){
+ if(rate==1){rate=2;speed.textContent='恢复 ×1';}
+ else{rate=1;speed.textContent='加速 ×2';}
+ speed.classList.toggle('active');
+}
+function reset(){phase=0;last=0;draw();}
+pause.addEventListener('click',toggle);
+speed.addEventListener('click',accelerate);
+document.querySelector('#reset').addEventListener('click',reset);
+draw();ticket=requestAnimationFrame(tick);
+</script>
+</body></html>

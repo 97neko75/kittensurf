@@ -1,0 +1,3 @@
+0.8.8-alpha Flexbox step 1. Requires .NET 10 SDK and NuGet dependencies.
+Windows x64: run compile.cmd to build and publish out\kittensurf.exe.
+Run build.cmd for the extended checks. Full Flexbox conformance is not claimed.

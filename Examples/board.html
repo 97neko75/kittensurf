@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><title>今日计划 · kittensurf</title>
+<style>
+body{margin:0;background:#f2f4f7;color:#192c42;font:16px/1.5 sans-serif}
+main{max-width:940px;margin:5vh auto;padding:0 24px}
+nav{display:flex;justify-content:space-between;margin-bottom:24px;color:#536a80}
+nav a{width:180px;text-decoration:none;color:#1d645a}
+nav span{text-align:right;width:150px}
+header{background:linear-gradient(110deg,#123746 0%,#19544e 72%,#226558 100%);border-radius:20px;color:#ffffff;padding:28px}
+h1{margin:0 0 6px;font-size:clamp(26px,4vw,36px)}
+#progress{color:#c5e8df;margin-bottom:22px}
+form{display:grid;grid-template-columns:1fr 140px 116px;gap:10px}
+input,button,select{font-size:15px;box-sizing:border-box;border:0;border-radius:9px;height:42px;color:#18354b;background:#fff}
+input:focus{border:2px solid #51e0be}
+input:invalid:not(:placeholder-shown){border:2px solid #fa856c}
+button{padding:9px;text-align:center;background:#eaf0f6}
+button:hover{background:#d5e1ed}
+#add{background:#aff0c9;font-weight:bold}
+#add:hover{background:#d2ffe5}
+#message{color:#ffcbb5;margin-top:10px}
+#cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(246px,1fr));gap:16px;margin:24px 0}
+article{background:#fff;border-radius:14px;padding:20px;border:1px solid #dde5eb}
+article:hover{border:1px solid #7b9caa}
+article:has(.done){background:#e4f3eb}
+small{color:#3a706f;font-size:13px}
+h2{font-size:20px;min-height:56px;margin:12px 0 20px}
+.done{color:#537a71}
+footer{display:grid;grid-template-columns:1fr 72px;gap:10px}
+.remove{color:#a0443c;background:#fcf0ec}
+.remove:hover{background:#f7e1d9}
+aside{font-size:13px;color:#536a80;text-align:center}
+@media(max-width:620px){form{grid-template-columns:1fr}header{padding:18px}main{margin:16px auto;padding:0 14px}}
+</style></head>
+<body><main><nav><a href="kit://home/">← 返回起始页</a><span>KITTENSURF　06</span></nav>
+<header><h1>今日计划</h1><div id="progress"></div>
+<form id="entry" novalidate>
+<input id="name" placeholder="写下一件要做的事" required maxlength="40">
+<select id="category"><option>开发</option><option>学习</option><option>生活</option></select>
+<button id="add" type="submit">添加任务</button>
+</form>
+<div id="message" hidden></div></header>
+<section id="cards"></section><aside>本页离线运行，刷新后恢复示例任务。</aside>
+<template id="sample"><article><small></small><h2></h2><footer><button type="button" class="toggle">标记完成</button><button type="button" class="remove">删除</button></footer></article></template>
+<script>
+const rows=[{title:'测试新选择器',topic:'开发',done:true},{title:'阅读异步编程笔记',topic:'学习',done:false},{title:'整理书桌',topic:'生活',done:false}];
+const list=document.querySelector('#cards');
+const sample=document.querySelector('#sample').content.firstElementChild;
+const progress=document.querySelector('#progress');
+const field=document.querySelector('#name');
+const message=document.querySelector('#message');
+function render(){
+ list.replaceChildren();
+ rows.forEach((item,i)=>{
+   const card=sample.cloneNode(true);
+   card.dataset.index=i;
+   card.querySelector('small').textContent=item.topic;
+   const title=card.querySelector('h2');
+   title.textContent=item.title;
+   title.classList.toggle('done',item.done);
+   if(item.done){card.querySelector('.toggle').textContent='恢复待办';}
+   list.append(card);
+ });
+ const total=rows.reduce((sum,row)=>sum+(row.done?1:0),0);
+ progress.textContent='已完成 '+total+' / '+rows.length+' 项';
+}
+list.addEventListener('click',ev=>{
+ const button=ev.target.closest('button');
+ if(button){
+   const i=Number(button.closest('article').dataset.index);
+   if(button.matches('.remove')){rows.splice(i,1);}
+   else {rows[i].done=!rows[i].done;}
+   queueMicrotask(render);
+ }
+});
+document.querySelector('#entry').addEventListener('submit',ev=>{
+ ev.preventDefault();
+ field.setCustomValidity(field.value.trim()===''?'请先输入任务名称。':'');
+ message.hidden=field.checkValidity();
+ if(!message.hidden){message.textContent=field.validationMessage;return;}
+ rows.unshift({title:field.value.trim(),topic:document.querySelector('#category').value,done:false});
+ field.value='';
+ Promise.resolve().then(render);
+});
+document.addEventListener('DOMContentLoaded',render);
+</script></main></body></html>

@@ -1,0 +1,209 @@
+HTML #1 Test | expected | <html> |   <head> |   <body> |     "Test" | got | "Test"
+HTML #2 <p>One<p>Two | expected | <html> |   <head> |   <body> |     <p> |       "One" |     <p> |       "Two" | got | <p> |   "One" | <p> |   "Two"
+HTML #3 Line1<br>Line2<br>Line3<br>Line4 | expected | <html> |   <head> |   <body> |     "Line1" |     <br> |     "Line2" |     <br> |     "Line3" |     <br> |     "Line4" | got | "Line1" | <br> | "Line2" | <br> | "Line3" | <br> | "Line4"
+HTML #4 <html> | expected | <html> |   <head> |   <body> | got | <html>
+HTML #5 <head> | expected | <html> |   <head> |   <body> | got | <head>
+HTML #6 <body> | expected | <html> |   <head> |   <body> | got | <body>
+HTML #7 <html><head> | expected | <html> |   <head> |   <body> | got | <html> |   <head>
+HTML #8 <html><head></head> | expected | <html> |   <head> |   <body> | got | <html> |   <head>
+HTML #12 <html><head></body></html> | expected | <html> |   <head> |   <body> | got | <html> |   <head>
+HTML #14 <html><body></html> | expected | <html> |   <head> |   <body> | got | <html> |   <body>
+HTML #15 <body></html> | expected | <html> |   <head> |   <body> | got | <body>
+HTML #16 <head></html> | expected | <html> |   <head> |   <body> | got | <head>
+HTML #17 </head> | expected | <html> |   <head> |   <body> | got 
+HTML #18 </body> | expected | <html> |   <head> |   <body> | got 
+HTML #19 </html> | expected | <html> |   <head> |   <body> | got 
+HTML #20 <b><table><td><i></table> | expected | <html> |   <head> |   <body> |     <b> |       <table> |         <tbody> |           <tr> |             <td> |         | got | <b> |   <table> |     <tbody> |       <tr> |         <td> |           <i>
+HTML #21 <b><table><td></b><i></table>X | expected | <html> |   <head> |   <body> |     <b> |       <table> |         <tbody> |           <tr> |             <td> |         | got | <b> |   <table> |     <tbody> |       <tr> |         <td> | <i> |   "X"
+HTML #22 <h1>Hello<h2>World | expected | <html> |   <head> |   <body> |     <h1> |       "Hello" |     <h2> |       "World" | got | <h1> |   "Hello" | <h2> |   "World"
+HTML #23 <a><p>X<a>Y</a>Z</p></a> | expected | <html> |   <head> |   <body> |     <a> |     <p> |       <a> |         "X" |       <a> |         "Y" |       "Z" | got | <a> |   <p> |     "X" | <a> |   "Y" | "Z"
+HTML #24 <b><button>foo</b>bar | expected | <html> |   <head> |   <body> |     <b> |     <button> |       <b> |         "foo" |       "bar" | got | <b> |   <button> |     "foo" | "bar"
+HTML #25 <!DOCTYPE html><span><button>foo</span>bar | expected | <!DOCTYPE html> | <html> |   <head> |   <body> |     <span> |       <button> |         "foobar" | got | <span> |   <button> |     "foo" | "bar"
+HTML #26 <p><b><div><marquee></p></b></div>X | expected | <html> |   <head> |   <body> |     <p> |       <b> |     <div> |       <b> |         <marquee> |           <p> |       | got | <p> |   <b> | <div> |   <marquee> | "X"
+HTML #27 <script><div></script></div><title><p></title><p><p> | expected | <html> |   <head> |     <script> |       "<div>" |     <title> |       "<p>" |   <body> |     <p> |     <p> | got | <script> |   "<div>" | <title> |   "<p>" | <p> | <p>
+HTML #28 <!--><div>--<!--> | expected | <!--  --> | <html> |   <head> |   <body> |     <div> |       "--" |       <!--  --> | got 
+HTML #29 <p><hr></p> | expected | <html> |   <head> |   <body> |     <p> |     <hr> |     <p> | got | <p> | <hr>
+HTML #30 <select><b><option><select><option></b></select>X | expected | <html> |   <head> |   <body> |     <select> |       <b> |         <option> |     <b> |       <option> |     "X" | got | <select> |   <b> |     <option> |       <select> |         <option> | "X"
+HTML #31 <a><table><td><a><table></table><a></tr><a></table><b>X</b>C<a>Y | expected | <html> |   <head> |   <body> |     <a> |       <a> |       <table> |         <tbody> |           <tr> |             <t | got | <a> |   <table> |     <tbody> |       <tr> |         <td> | <a> |   <table> | <a> | <a> |   <b> |     "X" |   "C" | <a
+HTML #32 <a X>0<b>1<a Y>2 | expected | <html> |   <head> |   <body> |     <a> |       x="" |       "0" |       <b> |         "1" |     <b> |       <a> |      | got | <a> |   X="" |   "0" |   <b> |     "1" | <a> |   Y="" |   "2"
+HTML #33 <!-----><font><div>hello<table>excite!<b>me!<th><i>please!</tr><!--X--> | expected | <!-- - --> | <html> |   <head> |   <body> |     <font> |       <div> |         "helloexcite!" |         <b> |          | got | <font> |   <div> |     "hello" |     <table> |       "excite!" |       <b> |         "me!" |         <th> |           
+HTML #34 <!DOCTYPE html><li>hello<li>world<ul>how<li>do</ul>you</body><!--do--> | expected | <!DOCTYPE html> | <html> |   <head> |   <body> |     <li> |       "hello" |     <li> |       "world" |       <ul> |    | got | <li> |   "hello" | <li> |   "world" |   <ul> |     "how" |     <li> |       "do" |   "you"
+HTML #35 <!DOCTYPE html>A<option>B<optgroup>C<select>D</option>E | expected | <!DOCTYPE html> | <html> |   <head> |   <body> |     "A" |     <option> |       "B" |     <optgroup> |       "C" |     | got | "A" | <option> |   "B" | <optgroup> |   "C" |   <select> |     "D" |     "E"
+HTML #36 < | expected | <html> |   <head> |   <body> |     "<" | got | "<"
+HTML #37 <# | expected | <html> |   <head> |   <body> |     "<#" | got | "<#"
+HTML #38 </ | expected | <html> |   <head> |   <body> |     "</" | got | "</"
+HTML #39 </# | expected | <!-- # --> | <html> |   <head> |   <body> | got | "</#"
+HTML #40 <? | expected | <html> |   <head> |   <body> | got | "<?"
+HTML #41 <?# | expected | <!-- ?# --> | <html> |   <head> |   <body> | got | "<?#"
+HTML #42 <! | expected | <!--  --> | <html> |   <head> |   <body> | got | "<!"
+HTML #43 <!# | expected | <!-- # --> | <html> |   <head> |   <body> | got | "<!#"
+HTML #44 <?COMMENT?> | expected | <?COMMENT ?> | <html> |   <head> |   <body> | got 
+HTML #45 <!COMMENT> | expected | <!-- COMMENT --> | <html> |   <head> |   <body> | got 
+HTML #46 </ COMMENT > | expected | <!--  COMMENT  --> | <html> |   <head> |   <body> | got 
+HTML #47 <?COM--MENT?> | expected | <?COM--MENT ?> | <html> |   <head> |   <body> | got 
+HTML #48 <!COM--MENT> | expected | <!-- COM--MENT --> | <html> |   <head> |   <body> | got 
+HTML #49 </ COM--MENT > | expected | <!--  COM--MENT  --> | <html> |   <head> |   <body> | got 
+HTML #50 <!DOCTYPE html><style> EOF | expected | <!DOCTYPE html> | <html> |   <head> |     <style> |       " EOF" |   <body> | got | <style> |   " EOF"
+HTML #51 <!DOCTYPE html><script> <!-- </script> --> </script> EOF | expected | <!DOCTYPE html> | <html> |   <head> |     <script> |       " <!-- " |     " " |   <body> |     "-->  EOF" | got | <script> |   " <!-- " | " --> " | " EOF"
+HTML #52 <b><p></b>TEST | expected | <html> |   <head> |   <body> |     <b> |     <p> |       <b> |       "TEST" | got | <b> |   <p> | "TEST"
+HTML #53 <p id=a><b><p id=b></b>TEST | expected | <html> |   <head> |   <body> |     <p> |       id="a" |       <b> |     <p> |       id="b" |       "TEST" | got | <p> |   id="a" |   <b> | <p> |   id="b" |   "TEST"
+HTML #54 <b id=a><p><b id=b></p></b>TEST | expected | <html> |   <head> |   <body> |     <b> |       id="a" |       <p> |         <b> |           id="b" |       "TEST" | got | <b> |   id="a" |   <p> |     <b> |       id="b" | "TEST"
+HTML #55 <!DOCTYPE html><title>U-test</title><body><div><p>Test<u></p></div></body> | expected | <!DOCTYPE html> | <html> |   <head> |     <title> |       "U-test" |   <body> |     <div> |       <p> |         "Test" | got | <title> |   "U-test" | <body> |   <div> |     <p> |       "Test" |       <u>
+HTML #56 <!DOCTYPE html><font><table></font></table></font> | expected | <!DOCTYPE html> | <html> |   <head> |   <body> |     <font> |       <table> | got | <font> |   <table>
+HTML #57 <font><p>hello<b>cruel</font>world | expected | <html> |   <head> |   <body> |     <font> |     <p> |       <font> |         "hello" |         <b> |           "cruel" | got | <font> |   <p> |     "hello" |     <b> |       "cruel" | "world"
+HTML #58 <b>Test</i>Test | expected | <html> |   <head> |   <body> |     <b> |       "TestTest" | got | <b> |   "Test" |   "Test"
+HTML #59 <b>A<cite>B<div>C | expected | <html> |   <head> |   <body> |     <b> |       "A" |       <cite> |         "B" |         <div> |           "C" | got | <b> |   "A" |   <cite> |     "B" |     <div> |       "C"
+HTML #60 <b>A<cite>B<div>C</cite>D | expected | <html> |   <head> |   <body> |     <b> |       "A" |       <cite> |         "B" |         <div> |           "CD" | got | <b> |   "A" |   <cite> |     "B" |     <div> |       "C" |   "D"
+HTML #61 <b>A<cite>B<div>C</b>D | expected | <html> |   <head> |   <body> |     <b> |       "A" |       <cite> |         "B" |     <div> |       <b> |         "C"  | got | <b> |   "A" |   <cite> |     "B" |     <div> |       "C" | "D"
+HTML #62  | expected | <html> |   <head> |   <body> | got 
+HTML #63 <DIV> | expected | <html> |   <head> |   <body> |     <div> | got | <div>
+HTML #64 <DIV> abc | expected | <html> |   <head> |   <body> |     <div> |       " abc" | got | <div> |   " abc"
+HTML #65 <DIV> abc <B> | expected | <html> |   <head> |   <body> |     <div> |       " abc " |       <b> | got | <div> |   " abc " |   <b>
+HTML #66 <DIV> abc <B> def | expected | <html> |   <head> |   <body> |     <div> |       " abc " |       <b> |         " def" | got | <div> |   " abc " |   <b> |     " def"
+HTML #67 <DIV> abc <B> def <I> | expected | <html> |   <head> |   <body> |     <div> |       " abc " |       <b> |         " def " |         <i> | got | <div> |   " abc " |   <b> |     " def " |     <i>
+HTML #68 <DIV> abc <B> def <I> ghi | expected | <html> |   <head> |   <body> |     <div> |       " abc " |       <b> |         " def " |         <i> |           " ghi | got | <div> |   " abc " |   <b> |     " def " |     <i> |       " ghi"
+HTML #69 <DIV> abc <B> def <I> ghi <P> | expected | <html> |   <head> |   <body> |     <div> |       " abc " |       <b> |         " def " |         <i> |           " ghi | got | <div> |   " abc " |   <b> |     " def " |     <i> |       " ghi " |       <p>
+HTML #70 <DIV> abc <B> def <I> ghi <P> jkl | expected | <html> |   <head> |   <body> |     <div> |       " abc " |       <b> |         " def " |         <i> |           " ghi | got | <div> |   " abc " |   <b> |     " def " |     <i> |       " ghi " |       <p> |         " jkl"
+HTML #71 <DIV> abc <B> def <I> ghi <P> jkl </B> | expected | <html> |   <head> |   <body> |     <div> |       " abc " |       <b> |         " def " |         <i> |           " ghi | got | <div> |   " abc " |   <b> |     " def " |     <i> |       " ghi " |       <p> |         " jkl "
+HTML #72 <DIV> abc <B> def <I> ghi <P> jkl </B> mno | expected | <html> |   <head> |   <body> |     <div> |       " abc " |       <b> |         " def " |         <i> |           " ghi | got | <div> |   " abc " |   <b> |     " def " |     <i> |       " ghi " |       <p> |         " jkl " |   " mno"
+HTML #73 <DIV> abc <B> def <I> ghi <P> jkl </B> mno </I> | expected | <html> |   <head> |   <body> |     <div> |       " abc " |       <b> |         " def " |         <i> |           " ghi | got | <div> |   " abc " |   <b> |     " def " |     <i> |       " ghi " |       <p> |         " jkl " |   " mno "
+HTML #74 <DIV> abc <B> def <I> ghi <P> jkl </B> mno </I> pqr | expected | <html> |   <head> |   <body> |     <div> |       " abc " |       <b> |         " def " |         <i> |           " ghi | got | <div> |   " abc " |   <b> |     " def " |     <i> |       " ghi " |       <p> |         " jkl " |   " mno " |   " pqr"
+HTML #75 <DIV> abc <B> def <I> ghi <P> jkl </B> mno </I> pqr </P> | expected | <html> |   <head> |   <body> |     <div> |       " abc " |       <b> |         " def " |         <i> |           " ghi | got | <div> |   " abc " |   <b> |     " def " |     <i> |       " ghi " |       <p> |         " jkl " |   " mno " |   " pqr 
+HTML #76 <DIV> abc <B> def <I> ghi <P> jkl </B> mno </I> pqr </P> stu | expected | <html> |   <head> |   <body> |     <div> |       " abc " |       <b> |         " def " |         <i> |           " ghi | got | <div> |   " abc " |   <b> |     " def " |     <i> |       " ghi " |       <p> |         " jkl " |   " mno " |   " pqr 
+HTML #77 <test attribute--------------------------------------------------------------------------------------------------------- | expected | <html> |   <head> |   <body> |     <test> |       attribute----------------------------------------------------------- | got | <test> |   attribute--------------------------------------------------------------------------------------------------
+HTML #78 <a href="blah">aba<table><a href="foo">br<tr><td></td></tr>x</table>aoe | expected | <html> |   <head> |   <body> |     <a> |       href="blah" |       "aba" |       <a> |         href="foo" |         "b | got | <a> |   href="blah" |   "aba" |   <table> | <a> |   href="foo" |   "br" |   <tr> |     <td> |   "x" |   "aoe"
+HTML #79 <a href="blah">aba<table><tr><td><a href="foo">br</td></tr>x</table>aoe | expected | <html> |   <head> |   <body> |     <a> |       href="blah" |       "abax" |       <table> |         <tbody> |          | got | <a> |   href="blah" |   "aba" |   <table> |     <tbody> |       <tr> |         <td> | <a> |   href="foo" |   "br" |   
+HTML #80 <table><a href="blah">aba<tr><td><a href="foo">br</td></tr>x</table>aoe | expected | <html> |   <head> |   <body> |     <a> |       href="blah" |       "aba" |     <a> |       href="blah" |       "x" |   | got | <table> |   <a> |     href="blah" |     "aba" |     <tr> |       <td> |   <a> |     href="foo" |     "br" |     "x" | 
+HTML #81 <a href=a>aa<marquee>aa<a href=b>bb</marquee>aa | expected | <html> |   <head> |   <body> |     <a> |       href="a" |       "aa" |       <marquee> |         "aa" |         <a> |  | got | <a> |   href="a" |   "aa" |   <marquee> |     "aa" | <a> |   href="b" |   "bb" |   "aa"
+HTML #82 <wbr><strike><code></strike><code><strike></code> | expected | <html> |   <head> |   <body> |     <wbr> |     <strike> |       <code> |     <code> |       <code> |         <strike> | got | <wbr> | <strike> |   <code> | <code> |   <strike>
+HTML #83 <!DOCTYPE html><spacer>foo | expected | <!DOCTYPE html> | <html> |   <head> |   <body> |     <spacer> |       "foo" | got | <spacer> |   "foo"
+HTML #84 <title><meta></title><link><title><meta></title> | expected | <html> |   <head> |     <title> |       "<meta>" |     <link> |     <title> |       "<meta>" |   <body> | got | <title> |   "<meta>" | <link> | <title> |   "<meta>"
+HTML #85 <style><!--</style><meta><script>--><link></script> | expected | <html> |   <head> |     <style> |       "<!--" |     <meta> |     <script> |       "--><link>" |   <body> | got | <style> |   "<!--" | <meta> | <script> |   "--><link>"
+HTML #86 <head><meta></head><link> | expected | <html> |   <head> |     <meta> |     <link> |   <body> | got | <head> |   <meta> | <link>
+HTML #87 <table><tr><tr><td><td><span><th><span>X</table> | expected | <html> |   <head> |   <body> |     <table> |       <tbody> |         <tr> |         <tr> |           <td> |            | got | <table> |   <tbody> |     <tr> |     <tr> |       <td> |       <td> |         <span> |       <th> |         <span> |  
+HTML #88 <body><body><base><link><meta><title><p></title><body><p></body> | expected | <html> |   <head> |   <body> |     <base> |     <link> |     <meta> |     <title> |       "<p>" |     <p> | got | <body> |   <body> |     <base> |     <link> |     <meta> |     <title> |       "<p>" |     <body> |       <p>
+HTML #89 <textarea><p></textarea> | expected | <html> |   <head> |   <body> |     <textarea> |       "<p>" | got | <textarea> |   "<p>"
+HTML #90 <p><image></p> | expected | <html> |   <head> |   <body> |     <p> |       <img> | got | <p> |   <image>
+HTML #91 <a><table><a></table><p><a><div><a> | expected | <html> |   <head> |   <body> |     <a> |       <a> |       <table> |     <p> |       <a> |     <div> |       <a> | got | <a> |   <table> | <a> |   <p> | <a> |   <div> | <a>
+HTML #92 <head></p><meta><p> | expected | <html> |   <head> |     <meta> |   <body> |     <p> | got | <head> |   <meta> | <p>
+HTML #93 <head></html><meta><p> | expected | <html> |   <head> |   <body> |     <meta> |     <p> | got | <head> |   <meta> | <p>
+HTML #94 <b><table><td></b><i></table> | expected | <html> |   <head> |   <body> |     <b> |       <table> |         <tbody> |           <tr> |             <td> |         | got | <b> |   <table> |     <tbody> |       <tr> |         <td> | <i>
+HTML #95 <h1><h2> | expected | <html> |   <head> |   <body> |     <h1> |     <h2> | got | <h1> | <h2>
+HTML #96 <a><p><a></a></p></a> | expected | <html> |   <head> |   <body> |     <a> |     <p> |       <a> |       <a> | got | <a> |   <p> | <a>
+HTML #97 <b><button></b></button></b> | expected | <html> |   <head> |   <body> |     <b> |     <button> |       <b> | got | <b> |   <button>
+HTML #98 <p><b><div><marquee></p></b></div> | expected | <html> |   <head> |   <body> |     <p> |       <b> |     <div> |       <b> |         <marquee> |           <p> | got | <p> |   <b> | <div> |   <marquee>
+HTML #99 <script></script></div><title></title><p><p> | expected | <html> |   <head> |     <script> |     <title> |   <body> |     <p> |     <p> | got | <script> | <title> | <p> | <p>
+HTML #100 <select><b><option><select><option></b></select> | expected | <html> |   <head> |   <body> |     <select> |       <b> |         <option> |     <b> |       <option> | got | <select> |   <b> |     <option> |       <select> |         <option>
+HTML #102 <a><table><td><a><table></table><a></tr><a></table><a> | expected | <html> |   <head> |   <body> |     <a> |       <a> |       <table> |         <tbody> |           <tr> |             <t | got | <a> |   <table> |     <tbody> |       <tr> |         <td> | <a> |   <table> | <a> | <a> | <a>
+HTML #103 <ul><li></li><div><li></div><li><li><div><li><address><li><b><em></b><li></ul> | expected | <html> |   <head> |   <body> |     <ul> |       <li> |       <div> |         <li> |       <li> |       <li> |          | got | <ul> |   <li> |   <div> |     <li> |   <li> |   <li> |     <div> |   <li> |     <address> |   <li> |     <b> |       <
+HTML #104 <ul><li><ul></li><li>a</li></ul></li></ul> | expected | <html> |   <head> |   <body> |     <ul> |       <li> |         <ul> |           <li> |             "a" | got | <ul> |   <li> |     <ul> |   <li> |     "a"
+HTML #105 <frameset><frame><frameset><frame></frameset><noframes></noframes></frameset> | expected | <html> |   <head> |   <frameset> |     <frame> |     <frameset> |       <frame> |     <noframes> | got | <frameset> |   <frame> |     <frameset> |       <frame> |     <noframes>
+HTML #106 <h1><table><td><h3></table><h3></h1> | expected | <html> |   <head> |   <body> |     <h1> |       <table> |         <tbody> |           <tr> |             <td> |        | got | <h1> |   <table> |     <tbody> |       <tr> |         <td> |           <h3> | <h3>
+HTML #107 <table><colgroup><col><colgroup><col><col><col><colgroup><col><col><thead><tr><td></table> | expected | <html> |   <head> |   <body> |     <table> |       <colgroup> |         <col> |       <colgroup> |         <col> |     | got | <table> |   <colgroup> |     <col> |     <colgroup> |       <col> |       <col> |       <col> |       <colgroup> |    
+HTML #108 <table><col><tbody><col><tr><col><td><col></table><col> | expected | <html> |   <head> |   <body> |     <table> |       <colgroup> |         <col> |       <tbody> |       <colgroup> |     | got | <table> |   <col> |   <tbody> |     <col> |     <tr> |       <col> |       <td> |         <col> | <col>
+HTML #109 <table><colgroup><tbody><colgroup><tr><colgroup><td><colgroup></table><colgroup> | expected | <html> |   <head> |   <body> |     <table> |       <colgroup> |       <tbody> |       <colgroup> |       <tbody> |     | got | <table> |   <colgroup> |     <tbody> |       <colgroup> |         <tr> |           <colgroup> |             <td> |    
+HTML #110 </strong></b></em></i></u></strike></s></blink></tt></pre></big></small></font></select></h1></h2></h3></h4></h5></h6></ | expected | <html> |   <head> |   <body> |     <br> |     <p> | got 
+HTML #111 <table><tr></strong></b></em></i></u></strike></s></blink></tt></pre></big></small></font></select></h1></h2></h3></h4>< | expected | <html> |   <head> |   <body> |     <br> |     <table> |       <tbody> |         <tr> |     <p> | got | <table> |   <tbody> |     <tr>
+HTML #112 <frameset> | expected | <html> |   <head> |   <frameset> | got | <frameset>
+RESULT HTML 5/112 (4.46%)
+CSS #3 * | expected universal,universal-p1,universal-code1,universal-hr1,universal-pre1,universal-span1,universal-p2,universal-a1,universal- | got html,head,title,pseudo-link-link1,pseudo-link-link2,pseudo-link-link3,body,root,target,universal,universal-p1,universal-
+CSS #10 #attr-presence [*|TiTlE] | expected attr-presence-a1,attr-presence-span1,attr-presence-i1 | got 
+CSS #18 #attr-value [align="center" | expected attr-value-div1 | got 
+CSS #22 [data-attr-value="\e9"] | expected attr-value-div3 | got 
+CSS #23 [data-attr-value_foo="\e9"] | expected attr-value-div4 | got 
+CSS #31 [data-attr-whitespace~="\0000e9"] | expected attr-whitespace-div4 | got 
+CSS #32 [data-attr-whitespace_foo~="\e9"] | expected attr-whitespace-div5 | got 
+CSS #68 #attr-contains [class*= apple] | expected attr-contains-p1 | got 
+CSS #69 #attr-contains [class*=orange ] | expected attr-contains-p1 | got 
+CSS #70 #attr-contains [class*= banana ] | expected attr-contains-p1 | got 
+CSS #106 :target | expected target | got 
+CSS #107 #pseudo-lang-div1:lang(en) | expected pseudo-lang-div1 | got 
+CSS #108 #pseudo-lang-div2:lang(fr) | expected pseudo-lang-div2 | got 
+CSS #109 #pseudo-lang-div3:lang(en) | expected pseudo-lang-div3 | got 
+CSS #119 :not(*|*) | expected  | got html,head,title,pseudo-link-link1,pseudo-link-link2,pseudo-link-link3,body,root,target,universal,universal-p1,universal-
+CSS #135 .foo\:bar | expected class-span3 | got 
+CSS #136 .test\.foo\[5\]bar | expected class-span4 | got 
+CSS #147 #\#foo\:bar | expected #foo:bar | got 
+CSS #148 #test\.foo\[5\]bar | expected test.foo[5]bar | got 
+CSS #149 #any-namespace *|div | expected any-namespace-div1,any-namespace-div2,any-namespace-div3,any-namespace-div4 | got 
+CSS #150 #no-namespace |div | expected no-namespace-div3 | got 
+CSS #151 #no-namespace |* | expected no-namespace-div3 | got 
+RESULT CSS 177/199 (88.94%)
+JS #2 2**3**2 | expected 512 | got ERROR 未知变量 *
+JS #3 5&3 | expected 1 | got ERROR 需要 )
+JS #4 8>>2 | expected 2 | got ERROR 未知变量 >
+JS #5 (3<<2)|1 | expected 13 | got ERROR 未知变量 <
+JS #6 ~2 | expected -3 | got ERROR 需要 )
+JS #7 5^3 | expected 6 | got ERROR 需要 )
+JS #8 0xff+0b10 | expected 257 | got ERROR 需要 )
+JS #9 1e3+2 | expected 1002 | got ERROR 需要 )
+JS #10 1_000+1 | expected 1001 | got ERROR 需要 )
+JS #11 '3'==3 | expected true | got false
+JS #13 null==undefined | expected true | got false
+JS #15 true+1 | expected 2 | got ERROR 需要数值
+JS #16 '5'-2 | expected 3 | got ERROR 需要数值
+JS #17 +'42' | expected 42 | got ERROR 需要 )
+JS #19 'abc'<'b' | expected true | got ERROR 需要数值
+JS #20 typeof missing | expected undefined | got ERROR 未知变量 missing
+JS #22 Boolean('0') | expected true | got ERROR 未知变量 Boolean
+JS #23 Number(null) | expected 0 | got NaN
+JS #25 parseInt('11px',10) | expected 11 | got ERROR 未知变量 parseInt
+JS #26 parseInt('ff',16) | expected 255 | got ERROR 未知变量 parseInt
+JS #27 parseFloat('3.5em') | expected 3.5 | got ERROR 未知变量 parseFloat
+JS #28 Number.isNaN(NaN) | expected true | got ERROR 需要 (
+JS #29 Number.isFinite(2) | expected true | got ERROR 需要 (
+JS #30 Number.isInteger(3.5) | expected false | got ERROR 需要 (
+JS #32 Math.trunc(-2.5) | expected -2 | got ERROR Math
+JS #33 Math.sign(-4) | expected -1 | got ERROR Math
+JS #34 Math.hypot(3,4) | expected 5 | got ERROR Math
+JS #35 Math.log2(8) | expected 3 | got ERROR Math
+JS #36 Math.cbrt(27) | expected 3 | got ERROR Math
+JS #37 (2.5).toFixed(2) | expected 2.50 | got ERROR 不支持的成员 toFixed
+JS #38 (255).toString(16) | expected ff | got ERROR 不支持的成员 toString
+JS #42 'hello'.substring(4,1) | expected ell | got ERROR 未知字符串操作
+JS #43 'hello'.at(-1) | expected o | got ERROR 未知字符串操作
+JS #44 'abc'.charCodeAt(1) | expected 98 | got ERROR 未知字符串操作
+JS #45 '🐈'.codePointAt(0) | expected 128008 | got ERROR 未知字符串操作
+JS #46 String.fromCharCode(65,66) | expected AB | got ERROR 需要 (
+JS #47 String.fromCodePoint(128008) | expected 🐈 | got ERROR 需要 (
+JS #48 'hi'.padStart(5,'ab') | expected abahi | got ERROR 未知字符串操作
+JS #49 'hi'.padEnd(4,'.') | expected hi.. | got ERROR 未知字符串操作
+JS #50 'abca'.lastIndexOf('a') | expected 3 | got ERROR 未知字符串操作
+JS #51 'abab'.replaceAll('a','x') | expected xbxb | got ERROR 未知字符串操作
+JS #53 'x,y,z'.split(',',2).join('-') | expected x-y | got x-y-z
+JS #54 'abc'.includes('a',1) | expected false | got true
+JS #55 'abc'.startsWith('b',1) | expected true | got false
+JS #56 'abc'.endsWith('b',2) | expected true | got false
+JS #61 [1,2].findIndex(x=>x===2) | expected 1 | got ERROR 不支持的数组方法
+JS #62 [1,2,3].findLast(x=>x<3) | expected 2 | got ERROR 不支持的数组方法
+JS #65 [1,2].concat([3],4).join() | expected 1,2,3,4 | got ERROR 不支持的数组方法
+JS #66 [1,[2,[3]]].flat(2).join() | expected 1,2,3 | got ERROR 不支持的数组方法
+JS #67 [1,2].flatMap(x=>[x,x]).join() | expected 1,1,2,2 | got ERROR 不支持的数组方法
+JS #68 [3,1,2].sort((a,b)=>a-b).join() | expected 1,2,3 | got ERROR 不支持的数组方法
+JS #69 [2,1].toSorted().join() | expected 1,2 | got ERROR 不支持的数组方法
+JS #70 [1,2].toReversed().join() | expected 2,1 | got ERROR 不支持的数组方法
+JS #71 Array.from('abc',c=>c.toUpperCase()).join() | expected A,B,C | got ERROR 需要 isArray
+JS #72 Array.of(1,2).join() | expected 1,2 | got ERROR 需要 isArray
+JS #73 [1,null,3].join('-') | expected 1--3 | got 1-null-3
+JS #74 [1,2][8]??9 | expected 9 | got ERROR 下标超出范围
+JS #75 [1,2,1].lastIndexOf(1) | expected 2 | got ERROR 不支持的数组方法
+JS #76 [1,2].includes(1,1) | expected false | got true
+JS #78 Object.entries({a:1,b:2})[1].join() | expected b,2 | got ERROR Object 方法
+JS #79 Object.assign({a:1},{b:2}).b | expected 2 | got ERROR Object 方法
+JS #80 Object.fromEntries([['x',1]]).x | expected 1 | got ERROR Unable to cast object of type 'System.Collections.Generic.List`1[System.Object]' to type 'System.Collections.Gener
+JS #81 Object.hasOwn({a:1},'a') | expected true | got ERROR Object 方法
+JS #86 ((x=4)=>x*2)() | expected 8 | got ERROR 需要 )
+JS #87 ((...x)=>x.length)(1,2) | expected 2 | got ERROR 需要 )
+JS #88 ((a,b)=>a+b)(...[1,2]) | expected 3 | got ERROR 未知变量 ...
+JS #89 (()=>{let x=1;x*=3;return x;})() | expected 3 | got ERROR 未知变量 =
+JS #92 (()=>{try{throw 3;}catch(e){return e+1;}})() | expected 4 | got ERROR 未知变量 try
+JS #93 (()=>{class A{f(){return 4;}}return new A().f();})() | expected 4 | got ERROR 未知变量 class
+JS #94 new Set([1,2,2]).size | expected 2 | got ERROR 需要 Promise
+JS #95 new Map([['a',1]]).get('a') | expected 1 | got ERROR 需要 Promise
+JS #96 /a+/.test('baa') | expected true | got ERROR 需要 )
+JS #97 new Date(0).getUTCFullYear() | expected 1970 | got ERROR 需要 Promise
+JS #98 typeof Symbol('x') | expected symbol | got ERROR 未知变量 Symbol
+JS #99 typeof 42n | expected bigint | got ERROR 需要 )
+JS #100 encodeURIComponent('猫 &') | expected %E7%8C%AB%20%26 | got ERROR 未知变量 encodeURIComponent
+JS #101 decodeURIComponent('a%20b') | expected a b | got ERROR 未知变量 decodeURIComponent
+RESULT JS 24/101 (23.76%)

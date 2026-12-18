@@ -1,0 +1,30 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>kittensurf · 本地样例</title>
+  <link rel="stylesheet" href="theme.css">
+</head>
+<body>
+<main>
+  <div class="hero">
+    <div class="label">KITTENSURF / LOCAL TEST</div>
+    <h1>雨后，去看海。</h1>
+    <p>如果这里是深蓝色背景，同目录样式表已加载。</p>
+  </div>
+  <h2>步行路线</h2>
+  <div class="routes">
+    <section><b>01　灯塔</b><p>沿石阶向上，从白色的围栏旁眺望海湾。</p></section>
+    <section><b>02　沙滩</b><p>穿过一小片松林，顺着木栈道走到海边。</p></section>
+  </div>
+  <h2>交互测试</h2>
+  <div id="count">本地脚本默认关闭。用 --local-script 启动可测试计数。</div>
+  <button onclick="n = n + 1; document.getElementById('count').textContent = '已走过 ' + n + ' 站';">走到下一站 →</button>
+  <script>
+    let n = 0;
+    document.getElementById('count').textContent = '已走过 ' + n + ' 站';
+  </script>
+  <p><a href="kit://lab/">打开内置实验室</a></p>
+</main>
+</body>
+</html>

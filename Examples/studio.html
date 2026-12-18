@@ -1,0 +1,63 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>kittensurf · Studio</title>
+<style>
+:root { --ink:#153c40; --accent:#f2af62; }
+body{background:linear-gradient(#e9f3f2,#f8f3e5);color:var(--ink);margin:0}
+main{max-width:860px;margin:28px auto;padding:0 22px}
+nav{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px}
+nav > a{width:120px;color:var(--ink);text-decoration:none;font-weight:bold}
+nav > div{width:170px;text-align:right;font-size:13px}
+.hero{background:#143e45;color:white;padding:32px;border-radius:20px}
+h1{margin:8px 0;font-size:38px}
+.kicker{color:#a5e7cf;font-size:13px;font-weight:bold}
+.trail{margin-top:20px;height:10px}
+.ray{background:var(--accent);height:6px;width:62px;border-radius:3px;animation:drift 2s infinite alternate}
+@keyframes drift {
+  from { transform:translateX(0px); opacity:0.45; }
+  50% { transform:translateX(100px); opacity:1; }
+  to { transform:translateX(200px); opacity:0.65; }
+}
+.panels{display:grid;grid-template-columns:2fr 1fr;gap:16px;margin-top:16px}
+.panel{background:white;padding:20px;border-radius:16px}
+.panel:last-child{background:#c6ebdf}
+h2{margin:0 0 12px;font-size:19px}
+canvas{display:block;width:100%}
+button{padding:12px;margin:15px 0 0;background:#143e45;color:white;border-radius:9px;text-align:center}
+#total{font-size:44px;font-weight:bold}
+.note{font-size:14px;color:#537474;margin-top:18px}
+</style></head>
+<body><main><nav><a href="kit://home/">← kittensurf</a><div>STUDIO　/　02</div></nav>
+<section class="hero"><div class="kicker">CANVAS 2D　+　CSS ANIMATION</div><h1>潮汐观测站</h1>
+<div>下方光标由 CSS 关键帧驱动。点击右侧按钮，用脚本重绘波形。</div>
+<div class="trail"><div class="ray"></div></div></section>
+<div class="panels">
+<div class="panel"><h2>潮位曲线</h2><canvas id="plot" width="500" height="188"></canvas></div>
+<div class="panel"><h2>观测次数</h2><div id="total">0</div><div id="phase">准备就绪</div><button id="next">记录一次　＋</button></div>
+</div>
+<div class="note">模拟数据 · 曲线使用 sin 函数生成。内置页面可离线运行。</div></main>
+<script>
+const pen=document.querySelector('#plot').getContext('2d');
+let count=0;
+function sample(x) { return 91+Math.sin(x/47+count)*42+Math.sin(x/21)*9; }
+function draw(){
+  pen.clearRect(0,0,500,188);
+  pen.fillStyle='#eff7f4';pen.fillRect(0,0,500,188);
+  pen.fillStyle='#d6e7e4';
+  for(let i=0;i<6;i++){pen.fillRect(0,19+i*30,500,1);}
+  pen.strokeStyle='#11877a';pen.lineWidth=4;pen.beginPath();
+  pen.moveTo(0,sample(0));
+  for(let x=5;x<=500;x+=5){pen.lineTo(x,sample(x));}
+  pen.stroke();
+  pen.fillStyle='#ea9543';pen.beginPath();pen.arc(250,sample(250),8,0,2*Math.PI);pen.fill();
+  pen.fillStyle='#315c5d';pen.font='13px sans-serif';pen.fillText('0 h                      6 h                       12 h                     18 h                    24 h',12,180);
+}
+function advance(){
+  count++;
+  document.querySelector('#total').textContent=count;
+  if(count%2==0){document.getElementById('phase').textContent='正在涨潮';}
+  else{document.getElementById('phase').textContent='正在退潮';}
+  draw();
+}
+document.getElementById('next').addEventListener('click',advance);
+draw();
+</script></body></html>
