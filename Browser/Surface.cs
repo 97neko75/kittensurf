@@ -569,7 +569,7 @@ sealed partial class Surface : Control
         }
         finally { g.Restore(saved); }
     }
-    bool useVulkan = Environment.GetCommandLineArgs().Contains("--vulkan");
+    bool useVulkan = !Environment.GetCommandLineArgs().Contains("--software");
     Vulkan? vk;
     public string Backend => vk != null ? "Vulkan compute + GDI+" : "CPU";
     protected override void OnHandleDestroyed(EventArgs e)

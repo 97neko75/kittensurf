@@ -26,7 +26,7 @@ static class Features
         var doc = Html.Document("<title>Page</title><main><p>hello<!--comment-->world</p></main>");
         test(doc.Children[0].Children[0].Tag == "head" && doc.Children[0].Children[1].Tag == "body", "implicit document containers");
         test(Css.Query(doc, "body > main > p")!.Content == "helloworld", "comments excluded from text content");
-        var vm = new Script(doc);
+        using var vm = JsRuntime.Create(doc);
         vm.Run("""
           const map=new Map();map.set("a",4).set("b",5);map.delete("a");
           const unique=new Set([2,2,3]);unique.add(4);

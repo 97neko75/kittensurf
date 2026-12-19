@@ -5,7 +5,7 @@ public readonly record struct BorderSpec(string Width, string Kind, string Color
     public static BorderSpec Parse(string value)
     {
         string width = "medium", kind = "none", color = "currentcolor";
-        foreach (string token in CssSyntax.Split(value.Replace("!important", ""), ' '))
+        foreach (string token in ComputedValues.Split(value.Replace("!important", ""), ' '))
         {
             if (token is "none" or "hidden" or "solid" or "dotted" or "dashed" or "double" or "groove" or "ridge" or "inset" or "outset")
                 kind = token;

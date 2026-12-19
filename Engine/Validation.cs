@@ -37,6 +37,7 @@ public static partial class Forms
     public static IEnumerable<Node> Options(Node n) => n.Tree().Where(x => x.Tag == "option" && !Disabled(x));
     public static IEnumerable<Node> Selected(Node n)
     {
+        if (n.SelectionCleared) return [];
         var list = Options(n);
         if (n.Attr.ContainsKey("multiple"))
             return list.Where(x => x.Attr.ContainsKey("selected"));
@@ -59,6 +60,7 @@ public static partial class Forms
                 else
                     option.Attr.Remove("selected");
             }
+            n.SelectionCleared = !found;
             n.Attr["value"] = found ? value : "";
         }
         else

@@ -1,0 +1,19 @@
+kittensurf 0.8.12 native components
+
+kitcss links NetSurf libcss, libparserutils and libwapcaplet (MIT).
+https://github.com/netsurf-browser/libcss
+https://github.com/netsurf-browser/libparserutils
+https://github.com/netsurf-browser/libwapcaplet
+The source archive contains snapshots of master, generated property parsers
+and charset aliases. The libcss lexer accepts double-dash identifiers.
+cssbridge.c exposes parser events and compiled selector details. The
+internal libcss ABI is tied to this source snapshot.
+The lexer exposes the consumed source span for kc_tokens in cssbridge.c.
+
+kitqjs links QuickJS 2026-06-04 (MIT)
+https://bellard.org/quickjs/quickjs-2026-06-04.tar.xz
+The Windows build disables CONFIG_ATOMICS. The JS standard library for
+file and operating system access is not linked.
+
+Licenses are included alongside this notice in the binary distribution.
+The source tree includes the corresponding LICENSE or COPYING files.

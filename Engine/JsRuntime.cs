@@ -1,16 +1,13 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
-using Jint;
-using Jint.Native;
+
 
 namespace Kit;
 
 // A document owns one runtime. Script workers host exactly one document at a time.
 public sealed class JsRuntime : IDisposable
 {
-    static readonly object Gate = new();
-    public static JsRuntime? Current { get; private set; }
-    readonly Engine engine;
+    readonly QuickEngine engine;
     readonly Window window;
     readonly Document document;
     readonly JsValue wrap, makeEvent, resizeMedia, flushMutations;
@@ -18,7 +15,7 @@ public sealed class JsRuntime : IDisposable
     readonly Dictionary<(Node, string), List<Listener>> listeners = [];
     readonly List<string> console = [];
     readonly List<string> errors = [];
-    readonly Dictionary<JsValue, JsValue> rejected = [];
+    Dictionary<JsValue, JsValue> rejected => engine.Rejected;
     record TimerJob(JsValue Callback, double Due, double Interval, bool Frame);
     readonly Dictionary<int, TimerJob> timers = [];
     double now;
@@ -32,15 +29,25 @@ public sealed class JsRuntime : IDisposable
     int executionDepth;
     readonly struct ExecutionScope(JsRuntime runtime) : IDisposable
     {
-        public void Dispose() => runtime.executionDepth--;
+        public void Dispose()
+        {
+            if (--runtime.executionDepth == 0) runtime.ReleaseTemporaryValues();
+        }
+    }
+    void ReleaseTemporaryValues()
+    {
+        engine.Keep(wrap); engine.Keep(makeEvent); engine.Keep(resizeMedia);
+        engine.Keep(flushMutations); engine.Keep(makeResponse);
+        foreach (var list in listeners.Values) foreach (var l in list) engine.Keep(l.Callback);
+        foreach (var timer in timers.Values) engine.Keep(timer.Callback);
+        foreach (var request in requests.Values) { engine.Keep(request.resolve); engine.Keep(request.reject); }
+        foreach (var pair in rejected) { engine.Keep(pair.Key); engine.Keep(pair.Value); }
+        engine.Sweep();
     }
     ExecutionScope EnterExecution()
     {
-        if (executionDepth++ == 0)
-        {
-            engine.Constraints.Find<Jint.Constraints.MemoryLimitConstraint>()?.Reset();
-            engine.Constraints.Find<Jint.Constraints.MaxStatementsConstraint>()?.Reset();
-        }
+        if (executionDepth == 0) engine.Begin(online ? 32 : 2048);
+        executionDepth++;
         return new ExecutionScope(this);
     }
     bool Request(string url, string method, string headers, string? body, string credentials, JsValue resolve, JsValue reject)
@@ -97,19 +104,17 @@ public sealed class JsRuntime : IDisposable
         return ran;
     }
     public bool Dirty { get; private set; }
+    internal bool LayoutDirty { get; private set; }
+    internal void InvalidateCanvas() => Dirty = true;
     public List<string> DrainConsole() { var copy = new List<string>(console); console.Clear(); return copy; }
     public List<string> DrainErrors() { var copy = new List<string>(errors); errors.Clear(); return copy; }
-    public void ResetDirty() => Dirty = false;
+    public void ResetDirty() => LayoutDirty = Dirty = false;
 
     public static JsRuntime Create(Node root, bool online = false, string? url = null,
         Dictionary<string, string>? styles = null, float width = 1024, float height = 768,
         Dictionary<string, string>? modules = null, string cookies = "", Dictionary<string, string>? storage = null)
     {
-        lock (Gate)
-        {
-            if (Current != null) throw new InvalidOperationException("已有活动的 JS 运行时");
-            return Current = new JsRuntime(root, online, url, styles, width, height, modules, cookies, storage);
-        }
+        return new JsRuntime(root, online, url, styles, width, height, modules, cookies, storage);
     }
 
     JsRuntime(Node root, bool online, string? url, Dictionary<string, string>? styles, float width, float height,
@@ -117,28 +122,14 @@ public sealed class JsRuntime : IDisposable
     {
         this.online = online;
         address = url ?? "about:blank";
-        document = new Document(root, () => Dirty = true, Listen, styles, width, height, cookies, online);
+        document = new Document(root, () => LayoutDirty = Dirty = true, Listen, styles, width, height, cookies, online);
         window = new Window(message =>
         {
             Debug.WriteLine(message);
             if (console.Count < 100) console.Add(message);
         }, Schedule, id => timers.Remove(id), Request, url ?? "about:blank", width, height, storage);
-        engine = new Engine(options =>
-        {
-            options.EnableModules(new PageModuleLoader(modules ?? []));
-            options.MaxStatements(1000000);
-            options.TimeoutInterval(TimeSpan.FromSeconds(5));
-            // Jint counts allocations, including transient AST objects. The
-            // Windows worker separately limits the process working memory.
-            options.LimitMemory(4_000_000_000);
-            options.Constraints.MaxExecutionStackCount = 128;
-        });
-        engine.Advanced.PromiseRejectionTracker += (_, e) =>
-        {
-            if (e.Operation == Jint.Native.Promise.PromiseRejectionOperation.Handle) rejected.Remove(e.Promise);
-            else if (rejected.Count < 32) rejected[e.Promise] = e.Value ?? JsValue.Undefined;
-        };
-        // No AllowClr. Only the two narrow host bridges are supplied.
+        document.Owner = this;
+        engine = new QuickEngine(modules);
         engine.SetValue("document", document);
         engine.SetValue("window", window);
         var api = engine.Evaluate(Bootstrap).AsObject();
@@ -151,11 +142,11 @@ public sealed class JsRuntime : IDisposable
 
     void Checkpoint()
     {
-        engine.Advanced.ProcessTasks();
+        engine.ProcessTasks();
         for (int i = 0; i < 8 && document.HasMutations; i++)
         {
             engine.Invoke(flushMutations);
-            engine.Advanced.ProcessTasks();
+            engine.ProcessTasks();
         }
         foreach (var reason in rejected.Values.ToArray())
         {
@@ -208,6 +199,7 @@ public sealed class JsRuntime : IDisposable
 
     public void RunScripts(Node root, IReadOnlyDictionary<Node, string>? files = null)
     {
+        document.Ready = "loading";
         var nodes = Page.ScriptNodes(root);
         for (int i = 0; i < nodes.Length; i++)
         {
@@ -218,7 +210,7 @@ public sealed class JsRuntime : IDisposable
                 {
                     using var scope = EnterExecution();
                     var uri = Page.ModuleAddress(new Uri(address), n, i);
-                    engine.Modules.Import(uri.AbsoluteUri);
+                    engine.Import(uri.AbsoluteUri,n.Attr.ContainsKey("src")?null:n.Content);
                     Checkpoint();
                 }
                 catch (Exception ex) { errors.Add("模块 " + ex.Message); }
@@ -230,19 +222,22 @@ public sealed class JsRuntime : IDisposable
             try { Run(code); }
             catch (Exception ex)
             {
-                string trace = ex is Jint.Runtime.JavaScriptException js ? js.JavaScriptStackTrace ?? "" : "";
-                errors.Add(ex.Message + (trace.Length > 0 ? " " + trace[..Math.Min(trace.Length, 500)] : ""));
+                errors.Add(ex.Message);
             }
             finally { engine.SetValue("__currentScriptId", 0); }
         }
+        document.Ready = "interactive";
+        Fire(root,"readystatechange");
         Fire(root, "DOMContentLoaded");
+        document.Ready = "complete";
+        Fire(root,"readystatechange");
         Fire(root, "load");
     }
 
     internal void ImageReady(Node node, string source, int width, int height) => document.ImageReady(node, source, width, height);
 
     public bool Prevented { get; private set; }
-    public bool Fire(Node target, string kind, JsValue? supplied = null)
+    public bool Fire(Node target, string kind = "click", JsValue? supplied = null)
     {
         using var scope = EnterExecution();
         Prevented = false;
@@ -266,7 +261,7 @@ public sealed class JsRuntime : IDisposable
                     if (!list.Contains(listener)) continue;
                     if (listener.Once) list.Remove(listener);
                     handled = true;
-                    try { engine.Invoke(listener.Callback, current, new[] { ev }); }
+                    try { engine.Call(listener.Callback, current, new[] { ev }); }
                     catch (Exception ex) { errors.Add(ex.Message); }
                     if (obj.Get("_immediate").AsBoolean()) break;
                 }
@@ -277,7 +272,7 @@ public sealed class JsRuntime : IDisposable
                 try
                 {
                     var handler = engine.Evaluate("(function(event){\n" + code + "\n})");
-                    var result = engine.Invoke(handler, current, new[] { ev });
+                    var result = engine.Call(handler, current, new[] { ev });
                     if (result.IsBoolean() && !result.AsBoolean())
                         obj.Set("defaultPrevented", true);
                 }
@@ -298,7 +293,7 @@ public sealed class JsRuntime : IDisposable
         for (int i = 1; bubbles && i < path.Count && !stopped; i++)
             stopped = Invoke(path[i], false, 3);
         Prevented = ev.AsObject().Get("defaultPrevented").AsBoolean();
-        ev.AsObject().Set("currentTarget", JsValue.Null);
+        ev.AsObject().Set("currentTarget", null);
         ev.AsObject().Set("eventPhase", 0);
         Checkpoint();
         return handled;
@@ -306,7 +301,7 @@ public sealed class JsRuntime : IDisposable
 
     public void Dispose()
     {
-        lock (Gate) { if (Current == this) Current = null; }
+        engine.Dispose();
         listeners.Clear();
         timers.Clear();
         requests.Clear();
@@ -327,13 +322,31 @@ public sealed class JsRuntime : IDisposable
         return (capture ? 1 : 0) | (!remove && options?.once ? 2 : 0) | (remove ? 4 : 0);
       }
       function on(id, type, fn, options, remove) {
+        if(!remove&&options?.signal?.aborted)return;
         doc.listen(id, String(type), fn, flags(options, remove));
+        if(!remove&&options?.signal)options.signal.addEventListener('abort',()=>on(id,type,fn,options,true),{once:true});
       }
       const kebab = key => {
         key = String(key);
         if (key.startsWith('--')) return key;
         key = key.replace(/[A-Z]/g, x => '-' + x.toLowerCase());
         return key.startsWith('webkit-') || key.startsWith('ms-') ? '-' + key : key;
+      };
+      function escapeIdentifier(value) {
+        const text = String(value); let out = '';
+        for (let i=0; i<text.length; ++i) {
+          const c=text[i], n=text.charCodeAt(i);
+          if (!n) out+='\uFFFD';
+          else if (n<32 || n===127 || ((i===0 || i===1 && text[0]==='-') && n>=48 && n<=57))
+            out+='\\'+n.toString(16)+' ';
+          else if (text==='-') out+='\\-';
+          else out+= n>=128 || /[a-zA-Z0-9_-]/.test(c) ? c : '\\'+c;
+        }
+        return out;
+      }
+      globalThis.CSS = {
+        escape: escapeIdentifier,
+        supports: (name,value) => doc.cssSupports(value === undefined ? String(name) : '('+name+':'+value+')')
       };
       class Node {}
       Object.assign(Node, { ELEMENT_NODE: 1, TEXT_NODE: 3, DOCUMENT_NODE: 9, DOCUMENT_FRAGMENT_NODE: 11 });
@@ -375,7 +388,7 @@ public sealed class JsRuntime : IDisposable
             return true;
           }
         });
-        function tokens() { return doc.getAttribute(id, 'class').split(/\s+/).filter(Boolean); }
+        function tokens() { return [...new Set(doc.getAttribute(id,'class').split(/[ \t\n\r\f]+/).filter(Boolean))]; }
         function token(t) {
           t = String(t);
           if (!t || /\s/.test(t)) throw new Error('Invalid class token');
@@ -395,7 +408,41 @@ public sealed class JsRuntime : IDisposable
               set: value => doc.canvasSet(id, key, String(value)) });
           return canvasContext = ctx;
         }
-        const classList = {
+        const dataAttr = key => 'data-' + key.replace(/[A-Z]/g, c => '-'+c.toLowerCase());
+        const dataset = new Proxy(Object.create(null), {
+          get(_, key) {
+            if (typeof key !== 'string' || !doc.hasAttribute(id,dataAttr(key))) return undefined;
+            return doc.getAttribute(id,dataAttr(key));
+          },
+          has: (_,key) => typeof key==='string' && doc.hasAttribute(id,dataAttr(key)),
+          set(_,key,v) {
+            if (typeof key !== 'string' || /-[a-z]/.test(key)) throw new SyntaxError('Invalid dataset key');
+            doc.setAttribute(id,dataAttr(key),String(v)); return true;
+          },
+          deleteProperty(_,key) { if(typeof key==='string') doc.removeAttribute(id,dataAttr(key)); return true; },
+          ownKeys: () => JSON.parse(doc.attributeNames(id)).filter(k=>k.startsWith('data-'))
+            .map(k=>k.slice(5).replace(/-([a-z])/g,(_,c)=>c.toUpperCase())),
+          getOwnPropertyDescriptor(_,key) {
+            if (typeof key==='string' && doc.hasAttribute(id,dataAttr(key)))
+              return {enumerable:true,configurable:true,writable:true,value:doc.getAttribute(id,dataAttr(key))};
+          }
+        });
+        const classList = new Proxy({
+          get length() { return tokens().length; },
+          get value() { return doc.getAttribute(id,'class'); },
+          set value(v) { doc.setAttribute(id,'class',String(v)); },
+          toString() { return this.value; },
+          item: i => tokens()[i >>> 0] ?? null,
+          [Symbol.iterator]: () => tokens().values(),
+          keys: () => tokens().keys(), values: () => tokens().values(), entries: () => tokens().entries(),
+          forEach: (fn,that) => tokens().forEach((v,i)=>fn.call(that,v,i,classList)),
+          replace(a,b) {
+            a=token(a); b=token(b);
+            const all=tokens();
+            if(!all.includes(a)) return false;
+            this.value=[...new Set(all.map(v=>v===a?b:v))].join(' ');
+            return true;
+          },
           contains: t => tokens().includes(token(t)),
           add: (...args) => doc.setAttribute(id, 'class', [...new Set([...tokens(), ...args.map(token)])].join(' ')),
           remove: (...args) => { const remove = args.map(token); doc.setAttribute(id, 'class', tokens().filter(t => !remove.includes(t)).join(' ')); },
@@ -404,7 +451,16 @@ public sealed class JsRuntime : IDisposable
             if (want && !has) classList.add(t); else if (!want && has) classList.remove(t);
             return want;
           }
-        };
+        }, {get: (obj,key) => typeof key==='string' && /^(0|[1-9][0-9]*)$/.test(key) ? tokens()[key] : obj[key]});
+        function adjacent(position, node) {
+          switch(String(position).toLowerCase()) {
+            case 'beforebegin': if (!element.parentNode) return null; return element.parentNode.insertBefore(node,element);
+            case 'afterbegin': return element.insertBefore(node,element.firstChild);
+            case 'beforeend': return element.appendChild(node);
+            case 'afterend': if (!element.parentNode) return null; return element.parentNode.insertBefore(node,element.nextSibling);
+            default: throw new SyntaxError('Invalid insertion position');
+          }
+        }
         let clickHandler = null, loadHandler = null, errorHandler = null;
         const element = {
           get style() { return style; },
@@ -483,12 +539,42 @@ public sealed class JsRuntime : IDisposable
           set data(v) { doc.setNodeValue(id, String(v)); },
           get firstElementChild() { return this.children[0] || null; },
           get parentElement() { return wrap(doc.parent(id)); },
-          get dataset() { return new Proxy({}, {
-            get: (_, key) => typeof key === 'string' ? doc.getAttribute(id, 'data-' + kebab(key)) : undefined,
-            set: (_, key, value) => { doc.setAttribute(id, 'data-' + kebab(key), String(value)); return true; }
-          }); },
-          get value() { return doc.getAttribute(id, 'value'); },
-          set value(v) { doc.setAttribute(id, 'value', String(v)); },
+          get dataset() { return dataset; },
+          getRootNode() { let p=this; while(p.parentNode) p=p.parentNode; return p; },
+          get isConnected() { return this.getRootNode()===document; },
+          get hidden() { return this.hasAttribute('hidden'); },
+          set hidden(v) { this.toggleAttribute('hidden', !!v); },
+          get title() { return doc.getAttribute(id,'title'); },
+          set title(v) { this.setAttribute('title',v); },
+          toggleAttribute(key,force) {
+            key=String(key); const has=this.hasAttribute(key), want=force===undefined ? !has : !!force;
+            if(want!==has) { if(want) this.setAttribute(key,''); else this.removeAttribute(key); }
+            return want;
+          },
+          insertAdjacentHTML(position,html) {
+            position=String(position).toLowerCase();
+            if(!['beforebegin','afterbegin','beforeend','afterend'].includes(position)) throw new SyntaxError('Invalid insertion position');
+            doc.adjacentHtml(id,position,String(html));
+          },
+          insertAdjacentText(position,text) { adjacent(position,document.createTextNode(String(text))); },
+          insertAdjacentElement(position,node) {
+            if(!ids.has(node)||node.nodeType!==1) throw new TypeError('Expected element');
+            return adjacent(position,node);
+          },
+          before(...items) { const p=this.parentNode; if(p) for(const v of items) p.insertBefore(ids.has(v)?v:document.createTextNode(String(v)),this); },
+          after(...items) {
+            const p=this.parentNode; if (!p) return;
+            let ref=this.nextSibling; while (ref && items.includes(ref)) ref=ref.nextSibling;
+            for(const v of items) p.insertBefore(ids.has(v)?v:document.createTextNode(String(v)),ref);
+          },
+          replaceWith(...items) { if(!this.parentNode) return; this.after(...items); if(!items.includes(this)) this.remove(); },
+          replaceChild(node,old) {
+            if(!old || old.parentNode!==this) throw new Error('NotFoundError');
+            if(node!==old) { this.insertBefore(node,old); this.removeChild(old); }
+            return old;
+          },
+          get value() { return doc.controlValue(id); },
+          set value(v) { doc.setControlValue(id, v==null ? '' : String(v)); },
           get children() { return JSON.parse(doc.children(id)).map(wrap); },
           get content() { return doc.tagName(id) === 'template' ? wrap(doc.templateContent(id)) : undefined; },
           get outerHTML() { return doc.outerGet(id); },
@@ -548,6 +634,38 @@ public sealed class JsRuntime : IDisposable
         const tag = doc.tagName(id), ns = doc.namespaceURI(id);
         const type = tag.startsWith('#') ? Node : elementType(tag, ns);
         Object.setPrototypeOf(element, type.prototype);
+        const reflect = (prop,key,flag) => Object.defineProperty(element,prop,{
+          configurable:true, enumerable:true,
+          get:()=>flag ? element.hasAttribute(key) : doc.getAttribute(id,key),
+          set:v=>flag ? element.toggleAttribute(key,!!v) : element.setAttribute(key,String(v))
+        });
+        if (['form','select','textarea','input','button','option','fieldset','optgroup'].includes(tag)) {
+          reflect('name','name',false);
+          if (tag!=='form') reflect('disabled','disabled',true);
+          if (tag==='form') Object.defineProperty(element,'elements',{get:()=>JSON.parse(doc.controls(id)).map(wrap)});
+          else Object.defineProperty(element,'form',{get:()=>wrap(doc.controlOwner(id))});
+          element.checkValidity=()=>doc.validControl(id);
+          if (tag!=='form') {
+            element.setCustomValidity=value=>doc.customValidity(id,String(value));
+            Object.defineProperty(element,'validationMessage',{get:()=>doc.validationMessage(id)});
+          }
+          if (['input','textarea','select'].includes(tag)) reflect('required','required',true);
+          if (tag==='input'||tag==='textarea') {
+            reflect('readOnly','readonly',true);
+            reflect('placeholder','placeholder',false);
+          }
+          if (tag==='input'||tag==='select') reflect('multiple','multiple',true);
+          if (tag==='input') Object.defineProperty(element,'checked',{
+            get:()=>element.hasAttribute('checked'),set:v=>doc.checkControl(id,!!v)});
+          if (tag==='option') Object.defineProperty(element,'selected',{
+            get:()=>doc.selected(id),set:v=>doc.selectOption(id,!!v)});
+          if (tag==='select') Object.defineProperties(element,{
+            options:{get:()=>JSON.parse(doc.options(id)).map(wrap)},
+            selectedOptions:{get:()=>element.options.filter(o=>o.selected)},
+            selectedIndex:{get:()=>element.options.findIndex(o=>o.selected),
+              set:v=>doc.selectIndex(id,Number(v)|0)}
+          });
+        }
         const tagName = tag === '#' ? 'Text' : tag === '#comment' ? 'Comment' :
           tag === '#fragment' ? 'DocumentFragment' : ns === 'http://www.w3.org/2000/svg' ? 'SVGElement' : type.name;
         Object.defineProperty(element, Symbol.toStringTag, { value: tagName, configurable: true });
@@ -555,6 +673,8 @@ public sealed class JsRuntime : IDisposable
       }
       const ids = new WeakMap();
       const document = {
+        get title() { return document.querySelector("title")?.textContent || ""; },
+        set title(v) { let t=document.querySelector("title"); if(!t && document.head){ t=document.createElement("title");document.head.appendChild(t); } if(t)t.textContent=String(v); },
         getElementById: id => wrap(doc.getElementById(String(id))),
         createElement: tag => wrap(doc.createElement(String(tag))),
         createElementNS: (ns, tag) => wrap(doc.createElementNS(ns == null ? '' : String(ns), String(tag))),
@@ -584,7 +704,7 @@ public sealed class JsRuntime : IDisposable
         get referrer() { return ''; },
         get defaultView() { return globalThis; },
         get location() { return globalThis.location; },
-        get readyState() { return 'complete'; },
+        get readyState() { return doc.ready(); },
         get nodeType() { return 9; },
         get nodeName() { return '#document'; },
         get parentNode() { return null; },
@@ -599,6 +719,14 @@ public sealed class JsRuntime : IDisposable
       globalThis.innerWidth = win.width();
       globalThis.innerHeight = win.height();
       globalThis.location = JSON.parse(win.location());
+      // Some libm implementations round even small exact integer cubes up one ULP.
+      const nativeCbrt=Math.cbrt;
+      Math.cbrt=function cbrt(value){
+        const n=+value, root=nativeCbrt(n);
+        if (!Number.isSafeInteger(n)||n===0)return root;
+        const rounded=Math.round(root);
+        return rounded*rounded*rounded===n?rounded:root;
+      };
       globalThis.URLSearchParams = class URLSearchParams {
         constructor(input = '') {
           this._pairs = [];
@@ -611,13 +739,15 @@ public sealed class JsRuntime : IDisposable
           } else if (input && Symbol.iterator in Object(input)) this._pairs = Array.from(input, p => [String(p[0]), String(p[1])]);
           else if (input) this._pairs = Object.entries(input).map(([k,v]) => [k,String(v)]);
         }
-        append(k,v) { this._pairs.push([String(k),String(v)]); }
+        get size() {return this._pairs.length;}
+        append(k,v) { this._pairs.push([String(k),String(v)]);this._notify?.(); }
+        forEach(fn,ctx){ for(let i=0;i<this._pairs.length;i++){const [k,v]=this._pairs[i];fn.call(ctx,v,k,this);} }
         get(k) { return this._pairs.find(p => p[0] === String(k))?.[1] ?? null; }
         getAll(k) { return this._pairs.filter(p => p[0] === String(k)).map(p => p[1]); }
-        has(k) { return this.get(k) !== null; }
-        set(k,v) { k=String(k); v=String(v); let found=false; this._pairs=this._pairs.filter(p => p[0]!==k || !found && (found=true)); const p=this._pairs.find(p => p[0]===k); if(p) p[1]=v; else this.append(k,v); }
-        delete(k) { this._pairs=this._pairs.filter(p => p[0] !== String(k)); }
-        sort() { this._pairs.sort((a,b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0); }
+        has(k,v) {return this._pairs.some(x=>x[0]===String(k)&&(v===undefined||x[1]===String(v)));}
+        set(k,v) { k=String(k); v=String(v); let found=false; this._pairs=this._pairs.filter(p => p[0]!==k || !found && (found=true)); const p=this._pairs.find(p => p[0]===k); if(p){p[1]=v;this._notify?.();} else this.append(k,v); }
+        delete(k,v) { this._pairs=this._pairs.filter(p => p[0] !== String(k)||(v!==undefined&&p[1]!==String(v)));this._notify?.(); }
+        sort() { this._pairs.sort((a,b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);this._notify?.(); }
         entries() { return this._pairs[Symbol.iterator](); }
         keys() { return this._pairs.map(p=>p[0])[Symbol.iterator](); }
         values() { return this._pairs.map(p=>p[1])[Symbol.iterator](); }
@@ -626,16 +756,38 @@ public sealed class JsRuntime : IDisposable
       };
       globalThis.URL = class URL {
         constructor(input, base) {
-          const parsed = win.parseUrl(String(input), base === undefined ? '' : String(base));
-          if (!parsed) throw new TypeError('Invalid URL');
-          Object.assign(this, JSON.parse(parsed));
-          this.searchParams = new URLSearchParams(this.search);
+          this._parts=this._parse(input,base);
+          this._params=new URLSearchParams(this.search);
+          this._params._notify=()=>{this._update('?'+this._params.toString(),this.hash);};
         }
+        _parse(input,base){
+          const parsed=win.parseUrl(String(input),base===undefined?'':String(base));
+          if(!parsed)throw new TypeError('Invalid URL');
+          return JSON.parse(parsed);
+        }
+        _update(query,hash){
+          this._parts=this._parse(this.href.split(/[?#]/,1)[0]+(query==='?'?'':query)+hash);
+        }
+        get href(){return this._parts.href;}
+        set href(v){this._parts=this._parse(v);this._params._pairs=new URLSearchParams(this.search)._pairs;}
+        get searchParams(){return this._params;}
+        get search(){return this._parts.search;}
+        set search(v){v=String(v);this._update(v&&!v.startsWith('?')?'?'+v:v,this.hash);this._params._pairs=new URLSearchParams(this.search)._pairs;}
+        get hash(){return this._parts.hash;}
+        set hash(v){v=String(v);this._update(this.search,v&&!v.startsWith('#')?'#'+v:v);}
+        get protocol(){return this._parts.protocol;}
+        get origin(){return this._parts.origin;}
+        get host(){return this._parts.host;}
+        get hostname(){return this._parts.hostname;}
+        get port(){return this._parts.port;}
+        get pathname(){return this._parts.pathname;}
+        set pathname(v){this.href=this.protocol+'//'+this.host+'/'+String(v).replace(/^\//,'').replaceAll('?','%3F').replaceAll('#','%23')+this.search+this.hash;}
+        static parse(input,base){try{return new URL(input,base);}catch{return null;}}
         toString() { return this.href; }
         toJSON() { return this.href; }
         static canParse(input, base) { return !!win.parseUrl(String(input), base === undefined ? '' : String(base)); }
       };
-      globalThis.navigator = { userAgent: 'kittensurf/0.8.8', platform: 'Win32', language: 'zh-CN',
+      globalThis.navigator = { userAgent: 'kittensurf/0.8.12', platform: 'Win32', language: 'zh-CN',
         languages: ['zh-CN', 'zh', 'en'], hardwareConcurrency: 4, vendor: '', onLine: true, cookieEnabled: true };
       globalThis.addEventListener = (type, fn, options) => on(rootId, type, fn, options, false);
       globalThis.removeEventListener = (type, fn, options) => on(rootId, type, fn, options, true);
@@ -752,9 +904,14 @@ public sealed class JsRuntime : IDisposable
         const method=String(options.method || 'GET').toUpperCase(), headers=new Headers(options.headers);
         const body=options.body == null ? null : String(options.body);
         const credentials=String(options.credentials ?? 'same-origin');
-        if (!['omit','same-origin','include'].includes(credentials) || options.signal?.aborted ||
-            !win.request(String(url), method, JSON.stringify(Object.fromEntries(headers)), body, credentials, resolve, reject))
-          reject(new TypeError('Fetch unavailable'));
+        const signal=options.signal;
+        if(signal?.aborted){reject(signal.reason);return;}
+        const abort=()=>reject(signal.reason);
+        const done=callback=>value=>{signal?.removeEventListener('abort',abort);callback(value);};
+        signal?.addEventListener('abort',abort,{once:true});
+        if (!['omit','same-origin','include'].includes(credentials) ||
+            !win.request(String(url),method,JSON.stringify(Object.fromEntries(headers)),body,credentials,done(resolve),done(reject)))
+          done(reject)(new TypeError('Fetch unavailable'));
       });
       globalThis.XMLHttpRequest = class XMLHttpRequest {
         constructor() {
@@ -846,6 +1003,146 @@ public sealed class JsRuntime : IDisposable
       globalThis.CustomEvent = class CustomEvent extends Event {
         constructor(type, options = {}) { super(type, options); this.detail = options.detail ?? null; }
       };
+      globalThis.DOMException=class DOMException extends Error{
+        constructor(message='',name='Error'){super(String(message));this.name=String(name);}
+      };
+      globalThis.EventTarget=class EventTarget{
+        #events=new Map();
+        addEventListener(type,fn,options={}){
+          if(!fn||options?.signal?.aborted)return;
+          const name=String(type),list=this.#events.get(name)||[];
+          const capture=options===true||!!options?.capture;
+          if(list.some(x=>x.fn===fn&&x.capture===capture))return;
+          list.push({fn,capture,once:!!options?.once});this.#events.set(name,list);
+          options?.signal?.addEventListener('abort',()=>this.removeEventListener(name,fn,capture),{once:true});
+        }
+        removeEventListener(type,fn,options={}){
+          const list=this.#events.get(String(type));
+          if(!list)return;
+          const capture=options===true||!!options?.capture;
+          const i=list.findIndex(x=>x.fn===fn&&x.capture===capture);
+          if(i>=0)list.splice(i,1);
+        }
+        dispatchEvent(event){
+          if(!(event instanceof Event))throw new TypeError('Expected an Event');
+          event.target=event.currentTarget=this;
+          const list=this.#events.get(event.type)||[];
+          try{
+            for(const row of [...list]){
+              if(!list.includes(row))continue;
+              if(row.once)this.removeEventListener(event.type,row.fn,row.capture);
+              if(typeof row.fn==='function')row.fn.call(this,event);else row.fn.handleEvent(event);
+              if(event._immediate)break;
+            }
+            if(!event._immediate&&typeof this['on'+event.type]==='function')this['on'+event.type](event);
+          }finally{event.currentTarget=null;}
+          return !event.defaultPrevented;
+        }
+      };
+      const abortSignal=Symbol();
+      globalThis.AbortSignal=class AbortSignal extends EventTarget{
+        #aborted=false; #reason;
+        get aborted(){return this.#aborted;}
+        get reason(){return this.#reason;}
+        throwIfAborted(){if(this.aborted)throw this.reason;}
+        [abortSignal](reason=new DOMException('Aborted','AbortError')){
+          if(this.aborted)return;
+          this.#aborted=true;this.#reason=reason;
+          this.dispatchEvent(new Event('abort'));
+        }
+        static abort(reason){const signal=new AbortSignal();signal[abortSignal](reason);return signal;}
+        static timeout(ms){
+          if(!Number.isFinite(+ms)||ms<0)throw new RangeError('Invalid delay');
+          const signal=new AbortSignal();
+          setTimeout(()=>signal[abortSignal](new DOMException('Timed out','TimeoutError')),+ms);
+          return signal;
+        }
+        static any(signals){
+          const result=new AbortSignal(),sources=Array.from(signals);
+          for(const source of sources)if(!(source instanceof AbortSignal))throw new TypeError('Invalid signal');
+          const finish=e=>{
+            for(const s of sources)s.removeEventListener('abort',finish);
+            result[abortSignal](e.target.reason);
+          };
+          for(const s of sources){if(s.aborted){finish({target:s});break;}s.addEventListener('abort',finish);}
+          return result;
+        }
+      };
+      globalThis.AbortController=class AbortController{
+        #signal=new AbortSignal();
+        get signal(){return this.#signal;}
+        abort(reason){this.signal[abortSignal](reason);}
+      };
+      const chars='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+      globalThis.btoa=value=>{
+        const str=String(value);let bits=0,count=0,out='';
+        for(let i=0;i<str.length;i++){
+          const c=str.charCodeAt(i);
+          if(c>255)throw new DOMException('Latin-1 only','InvalidCharacterError');
+          bits=bits<<8|c;count+=8;
+          while(count>=6){count-=6;out+=chars[(bits>>>count)&63];}
+        }
+        if(count)out+=chars[(bits<<(6-count))&63];
+        return out+'='.repeat((4-out.length%4)%4);
+      };
+      globalThis.atob=value=>{
+        let str=String(value).replace(/[\t\n\f\r ]/g,'');
+        if(str.length%4===0)str=str.replace(/={1,2}$/,'');
+        if(str.length%4===1||/[^a-zA-Z0-9+/]/.test(str))throw new DOMException('Invalid base64','InvalidCharacterError');
+        let bits=0,count=0,out='';
+        for(const c of str){bits=bits<<6|chars.indexOf(c);count+=6;if(count>=8){count-=8;out+=String.fromCharCode((bits>>>count)&255);}}
+        return out;
+      };
+      globalThis.TextEncoder=class TextEncoder{
+        get encoding(){return 'utf-8';}
+        encode(text=''){
+          text=String(text);
+          const bytes=new Uint8Array(text.length*3);
+          return bytes.slice(0,this.encodeInto(text,bytes).written);
+        }
+        encodeInto(text,dest){
+          if(!(dest instanceof Uint8Array))throw new TypeError('Expected Uint8Array');
+          let read=0,written=0;
+          for(const ch of String(text)){
+            let n=ch.codePointAt(0);
+            if(n>=0xd800&&n<=0xdfff)n=0xfffd;
+            const size=n<=127?1:n<=2047?2:n<=65535?3:4;
+            if(written+size>dest.length)break;
+            for(let i=size-1;i>0;i--){dest[written+i]=128|(n&63);n>>>=6;}
+            dest[written]=[0,0,192,224,240][size]|n;
+            read+=ch.length;written+=size;
+          }
+          return {read,written};
+        }
+      };
+      globalThis.TextDecoder=class TextDecoder{
+        #left=[];#first=true;
+        constructor(label='utf-8',options={}){
+          if(!['utf8','utf-8','unicode-1-1-utf-8'].includes(String(label).trim().toLowerCase()))throw new RangeError('Unsupported encoding');
+          this.encoding='utf-8';this.fatal=!!options.fatal;this.ignoreBOM=!!options.ignoreBOM;
+        }
+        decode(input=new Uint8Array(),options={}){
+          if(!ArrayBuffer.isView(input)&&!(input instanceof ArrayBuffer))throw new TypeError('Expected a buffer');
+          const bytes=ArrayBuffer.isView(input)?new Uint8Array(input.buffer,input.byteOffset,input.byteLength):new Uint8Array(input);
+          const data=new Uint8Array(this.#left.length+bytes.length);data.set(this.#left);data.set(bytes,this.#left.length);this.#left=[];
+          let out='';
+          for(let i=0;i<data.length;){
+            const start=i,b=data[i++];
+            let more=b<128?0:b<194?-1:b<224?1:b<240?2:b<=244?3:-1;
+            let cp=more>0?b&(127>>(more+1)):b;
+            let lo=b===224?160:b===240?144:128,hi=b===237?159:b===244?143:191;
+            while(more>0&&i<data.length&&data[i]>=lo&&data[i]<=hi){
+              cp=cp<<6|(data[i++]&63);lo=128;hi=191;more--;
+            }
+            if(more>0&&i===data.length&&options.stream){this.#left=data.slice(start);break;}
+            if(more!==0){if(this.fatal)throw new TypeError('Invalid UTF-8');cp=65533;}
+            if(!this.#first||this.ignoreBOM||cp!==65279)out+=String.fromCodePoint(cp);
+            this.#first=false;
+          }
+          if(!options.stream)this.#first=true;
+          return out;
+        }
+      };
       const startTime = Date.now();
       const navigationTiming = { navigationStart: startTime };
       for (const key of ['unloadEventStart','unloadEventEnd','redirectStart','redirectEnd','fetchStart',
@@ -883,6 +1180,7 @@ public sealed class JsRuntime : IDisposable
         for (const list of mediaLists) list._update();
       }
       globalThis.document = document;
+      globalThis.queueMicrotask = fn => { if(typeof fn!=="function")throw new TypeError("Callback required"); Promise.resolve().then(()=>fn()); };
       const consoleText = value => {
         try { return value && typeof value === 'object' && value.stack ? String(value) + '\n' + String(value.stack) : String(value); }
         catch { return '[unprintable]'; }
@@ -908,6 +1206,7 @@ public sealed class JsRuntime : IDisposable
         return { url, status, headers: new Headers(JSON.parse(serializedHeaders)), ok: status >= 200 && status < 300,
           get bodyUsed() { return used; },
           text: () => consume(false), json: () => consume(true),
+          arrayBuffer: async () => new TextEncoder().encode(await consume(false)).buffer,
           clone: () => { if (used) throw new TypeError('Body already read'); return response(url, status, body, contentType, serializedHeaders); } };
       }
       return { wrap, event, response, resizeMedia, flushMutations };
@@ -989,6 +1288,9 @@ public sealed class Window
 
 public sealed partial class Document
 {
+    internal JsRuntime? Owner;
+    internal string Ready = "complete";
+    public string ready()=>Ready;
     readonly Node rootNode;
     readonly Action notifyDirty;
     Css? computedSheet;
@@ -1120,7 +1422,7 @@ public sealed partial class Document
             _ => throw new ArgumentException("无效画布参数")
         }).ToArray();
         Canvas(id).Call(method, values);
-        dirty();
+        Owner?.InvalidateCanvas();
     }
     public string canvasGet(int id, string key)
     {
@@ -1261,9 +1563,31 @@ public sealed partial class Document
     {
         if (!ev.IsObject() || !ev.AsObject().Get("type").IsString())
             throw new ArgumentException("事件无效");
-        var runtime = JsRuntime.Current ?? throw new InvalidOperationException();
+        var runtime = Owner ?? throw new InvalidOperationException();
         runtime.Fire(NodeFor(id), ev.AsObject().Get("type").AsString(), ev);
         return !runtime.Prevented;
+    }
+    public bool cssSupports(string expression) => Css.Supports(expression);
+    public void adjacentHtml(int id, string position, string value)
+    {
+        var node = NodeFor(id);
+        var parent = position is "beforebegin" or "afterend" ? node.Parent : node;
+        if (parent == null || parent.Tag == "root") throw new ArgumentException("No modification allowed");
+        int start = position switch
+        {
+            "beforebegin" => parent.Children.IndexOf(node),
+            "afterend" => parent.Children.IndexOf(node)+1,
+            "beforeend" => parent.Children.Count,
+            _ => 0
+        };
+        int oldCount = parent.Children.Count;
+        Html.Insert(node, position, value);
+        int added = parent.Children.Count - oldCount;
+        if (added == 0) return;
+        computedSheet = null;
+        Changed("childList", parent, added: parent.Children.GetRange(start,added),
+            previous: start > 0 ? parent.Children[start-1] : null, next: parent.Children.ElementAtOrDefault(start+added));
+        dirty();
     }
     public bool validSelector(string selector) => Css.IsValidSelector(selector);
     IEnumerable<Node> QueryNodes(int id, string selector)
@@ -1427,11 +1751,7 @@ public sealed class CSSStyleDeclaration
     Dictionary<string, string> Read()
     {
         Dictionary<string, string> values = new(StringComparer.Ordinal);
-        foreach (var part in CssSyntax.Split(node["style"], ';'))
-        {
-            int colon = part.IndexOf(':');
-            if (colon > 0) values[part[..colon].Trim()] = part[(colon + 1)..].Trim();
-        }
+        foreach (var (key,value) in LibCss.Inline(node["style"])) values[key]=value;
         return values;
     }
     public string Get(string key) => Read().GetValueOrDefault(key.StartsWith("--") ? key : key.ToLowerInvariant(), "");

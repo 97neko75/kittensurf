@@ -77,7 +77,7 @@ static class RuntimeChecks
             }
             catch (OperationCanceledException) { }
         });
-        using var page = await Loader.Load(host, token, webScript: true, legacyScript: true);
+        using var page = await Loader.Load(host, token, webScript: true);
         var output = page.Dom.Find("out")!;
         var go = page.Dom.Find("go")!;
         async Task Finish()

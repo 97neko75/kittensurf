@@ -58,7 +58,7 @@ static class DisplayChecks
         journal.Run(pulse.Dom, 530);
         test(journal.Items.Any(i => i.Text == "02") && journal.Items.Any(i => i.Text == "cm") && journal.Items.Any(i => i.Node.Tag == "svg"), "journal responsive render after update");
         var dom = Html.Parse("<p id=result></p>");
-        new Script(dom).Run("""
+        using var quickRuntime = JsRuntime.Create(dom); quickRuntime.Run("""
         const nil=null;
         let count=0;
         const missing=nil?.test(count++).name ?? 'fallback';

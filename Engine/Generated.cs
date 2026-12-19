@@ -6,7 +6,6 @@ namespace Kit;
 public partial class Css
 {
     bool generated;
-    static readonly Regex PseudoEnd = new(@"::?(before|after)$", RegexOptions.IgnoreCase | RegexOptions.NonBacktracking);
     static readonly Regex Pieces = new("""'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|attr\(\s*([\w-]+)\s*\)|\s+""", RegexOptions.NonBacktracking);
     static readonly Regex Escape = new(@"\\([0-9a-fA-F]{1,6}\s?|.)", RegexOptions.NonBacktracking);
     internal (Style style, string text)? Content(Node node, Style parent, string pseudo)

@@ -22,3 +22,11 @@ baseline.txt 记录开发前 0.7 运行相同输入的结果。复跑可将本�
 ## 扩展 HTML 样本
 
 html 目录保存 WPT tests2–tests20 中可获取的文件。运行 --html-corpus。跳过含 document-fragment、script-on 或 script-off 标记的用例，逐项比较完整文档树，保留失败计数。测试退出码在通过率低于 80% 时为 1。来源和许可与 tests1.dat 相同。部分文件编号不存在于上游。
+
+## 0.8.9 新增检查
+
+- `dotnet run --project Tests -c Release -- --089` 运行新增 DOM、CSS、表单、布局检查以及 Flex 坐标组。原回归里将只有 checked 属性的普通文本框当成勾选框的用例已改为 checkbox，另测文本框不能命中 :checked。
+- `--flex-geometry` 读取 flex.json 的 63 组手工公式参考数据。前 24 组为方向和主轴分布，接着 8 组测对齐，12 组测换行，9 组测溢出、RTL、自动外边距，最后 10 组测弹性基准、约束冻结、顺序与拉伸。示例中 400px 行减去 40、60、44px 三项、9px 外边距及 20px 间隔，剩余 227px，居中起点偏移 113.5px。被测的是布局矩形，不含文字像素和网络页面。
+- 可选独立复核需要安装 Python Playwright，并把 CHROME 环境变量设为本机 Chromium 可执行文件。运行 `python Tests/Compat/flex-reference.py` 产生独立的 flex-chromium.json。在 PowerShell 设置 `$env:KIT_FLEX_REFERENCE='flex-chromium.json'` 后重新执行 `dotnet run --project Tests -c Release -- --flex-geometry`。不会覆盖默认参考文件。当前构建环境无法启动 Chromium，未声称已运行此对照。
+- `dotnet run --project Tests -c Release -- --preview C:\kittensurf\Examples\orbit.html orbit.svg 1280 950` 的地址参数应传入本地绝对文件路径或 file URI。SVG 来自引擎显示列表，文本由 SVG 查看器渲染。
+表单参与 :invalid 匹配后，Modern.cs 同时断言表单以及三个无效控件的 ID，并继续检查纠正输入后不再匹配。

@@ -73,6 +73,8 @@ public static class ScenePreview
         }
         Start("svg"); Attr("width", N(width)); Attr("height", N(height)); Attr("viewBox", $"0 0 {N(width)} {N(height)}");
         Rect(0, 0, width, height, "white");
+        if (scene.Items.FirstOrDefault(d => d.Node.Tag == "body" && d.Text == null) is { } body)
+            Rect(0, 0, width, height, body.Style.Get("background-color", "none"));
         foreach (int i in scene.Visible(0, height, time))
         {
             var (d, alpha) = scene.At(i, time);
@@ -105,6 +107,17 @@ public static class ScenePreview
                     Style.Length(s.Get("border-radius").Split(' ')[0], d.W, s.Size, 0));
                 if (CssResources.ImageUrl(s.Get("background-image")) is { } bg)
                     Image(bg, d.X, d.Y, d.W, d.H);
+                if(Forms.Field(d.Node) && d.W>14 && d.H>0)
+                {
+                    var caption=Forms.Caption(d.Node);
+                    var color=Forms.Disabled(d.Node)||Forms.Value(d.Node)==""&&d.Node["placeholder"]!=""?"#777777":s.Get("color");
+                    int max=Math.Max(1,(int)((d.W-14)/Math.Max(1,s.Size*.55f)));
+                    if(caption.Length>max)caption=string.Concat(caption.EnumerateRunes().Take(max-1))+"…";
+                    Start("text");Attr("x",N(d.X+7));Attr("y",N(d.Y+d.H/2+s.Size*.32f));
+                    Attr("font-size",N(s.Size));Attr("font-family","Arial, sans-serif");Attr("fill",Paint(color,"#1d262d"));
+                    xml.WriteString(new string(caption.Where(c=>XmlConvert.IsXmlChar(c)||char.IsSurrogate(c)).ToArray()));
+                    xml.WriteEndElement();
+                }
                 if (d.Content && d.Node.Tag == "svg")
                 {
                     var box = VectorArt.Box(d.Node);

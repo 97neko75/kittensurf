@@ -13,11 +13,11 @@ dotnet run --project Tests -c Release --no-build
 if ($LASTEXITCODE) {exit $LASTEXITCODE}
 dotnet publish Browser -c Release -r win-x64 --self-contained false --no-restore -o out
 if ($LASTEXITCODE) {exit $LASTEXITCODE}
-Copy-Item README.md,check.cmd -Destination out -Force
+Copy-Item README.md,check.cmd,demo.cmd,compat.cmd -Destination out -Force
 Copy-Item check-sites.cmd out/ -Force
 New-Item -ItemType Directory -Force out/Examples | Out-Null
 Copy-Item Examples/* -Destination out/Examples -Recurse -Force
-foreach ($test in '--check','--check-jint','--check-worker','--check-gpu') {
+foreach ($test in '--check','--check-quickjs','--check-worker','--check-gpu') {
     $p=Start-Process -FilePath "$PSScriptRoot\out\kittensurf.exe" -ArgumentList $test -Wait -PassThru
     if ($p.ExitCode -ne 0) {
         if ($test -eq '--check-gpu') { Write-Warning 'Vulkan unavailable or pixel test failed. Software rendering is still available.' }

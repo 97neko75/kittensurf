@@ -47,7 +47,7 @@ public static partial class Worker
             {
                 using var code = new BinaryReader(new MemoryStream(bytes), Utf8);
                 root = Html.Document(code.ReadString());
-                var nodes = Page.Classic(root);
+                var nodes = Page.ScriptNodes(root).Where(n => !n["type"].Equals("module",StringComparison.OrdinalIgnoreCase)).ToArray();
                 int count = code.ReadByte();
                 if (count > 16)
                     return 4;
@@ -60,7 +60,11 @@ public static partial class Worker
                     files.Add(nodes[slot], code.ReadString());
                 }
                 if (!Page.HasPolicy(root))
-                    Page.RunScripts(new Script(root), root, files, errors);
+                {
+                    using var runtime = JsRuntime.Create(root);
+                    runtime.RunScripts(root, files);
+                    errors.AddRange(runtime.DrainErrors());
+                }
             }
             else
                 root = Html.Document(Utf8.GetString(bytes));

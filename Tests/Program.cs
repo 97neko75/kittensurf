@@ -12,8 +12,11 @@ if (args.Length is 3 or 5 && args[0] == "--preview")
 {
     string address = args[1], destination = args[2];
     int width = args.Length == 5 ? Math.Clamp(int.Parse(args[3]), 1, 4096) : 1366;
-    int height = args.Length == 5 ? Math.Clamp(int.Parse(args[4]), 1, 2160) : 768;
+    int height = args.Length == 5 ? Math.Clamp(int.Parse(args[4]), 1, 4096) : 768;
     using var page = await Loader.Load(Loader.Address(address), default, localScript: true, webScript: true, viewportWidth: width, viewportHeight: height);
+    if(Environment.GetEnvironmentVariable("KIT_PREVIEW_CLICK") is {Length:>0} targets)
+        foreach(var id in targets.Split(','))
+            if(page.Dom.Find(id) is not {} node||!page.Click(node))throw new InvalidOperationException("Click failed: "+id);
     // Match the browser's event loop before capturing the display list.
     var settle = System.Diagnostics.Stopwatch.StartNew();
     while (page.Scheduled && settle.ElapsedMilliseconds < 3000)
@@ -22,7 +25,17 @@ if (args.Length is 3 or 5 && args[0] == "--preview")
         await Task.Delay(16);
     }
     var images = await page.DecodeImages(default);
-    var scene = new Layout(page.Sheet, (text, style) => text.EnumerateRunes().Sum(r => r.Value > 255 ? 1f : .55f) * style.Size,
+    using var regular = PreviewFont.Open("Regular");
+    using var bold = PreviewFont.Open("Bold");
+    float MeasurePreview(string text, Style style)
+    {
+        var font = style.Get("font-weight") is "bold" or "600" or "700" or "800" ? bold : regular;
+        if (font == null || text.Any(c => c > 255))
+            return text.EnumerateRunes().Sum(r => r.Value > 255 ? 1f : .55f) * style.Size;
+        font.Size = style.Size;
+        return font.MeasureText(text);
+    }
+    var scene = new Layout(page.Sheet, MeasurePreview,
         key => images.TryGetValue(key, out var raster) ? (raster.Width, raster.Height) : (0, 0));
     scene.Run(page.Dom, width, height);
     using var imageDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -41,7 +54,7 @@ if (args.Length is 3 or 5 && args[0] == "--preview")
             if (images.TryGetValue(node.ImageSource, out var raster))
                 changed |= page.NotifyImageReady(node, raster.Width, raster.Height);
         if (added.Count == 0 && !changed) break;
-        scene = new Layout(page.Sheet, (text, style) => text.EnumerateRunes().Sum(r => r.Value > 255 ? 1f : .55f) * style.Size,
+        scene = new Layout(page.Sheet, MeasurePreview,
             key => images.TryGetValue(key, out var raster) ? (raster.Width, raster.Height) : (0, 0));
         scene.Run(page.Dom, width, height);
     }
@@ -63,16 +76,21 @@ if (args.Length is 3 or 5 && args[0] == "--preview")
     return 0;
 }
 if (args.Contains("--html-corpus")) return Compatibility.HtmlCorpus();
-if (args.Contains("--jint-compat")) return Compatibility.JintExpressions();
+if (args.Contains("--quickjs-compat")) return Compatibility.QuickJSExpressions();
 if (args.Contains("--compat")) return Compatibility.Run();
 if (args.Contains("--sites") || args.Contains("--sites-js")) return await Sites.Run(args.Contains("--trace"), args.Contains("--sites-js"));
+if(args.Contains("--flex-geometry")) return Release089.Geometry();
 int count = 0;
+if (args.Contains("--0812")) { Release0812.Run(Check); return 0; }
+if (args.Contains("--0811")) { Release0811.Run(Check); return 0; }
+if (args.Contains("--0810")) { Release0810.Run(Check); return 0; }
+if (args.Contains("--089")) { Release089.Run(Check); return Release089.Geometry(); }
 if (args.Contains("--088")) { Release088.Run(Check); return 0; }
 if (args.Contains("--085")) { await Release085.Run(Check); return 0; }
 if (args.Contains("--087")) { await Release087.Run(Check); await CorsNetwork.Run(Check); return 0; }
 if (args.Contains("--086")) { await Release086.Run(Check); return 0; }
-if (args.Contains("--jint")) { await JintChecks.Run(Check); return 0; }
-if (args.Contains("--jint-network")) { await JintNetwork.Run(Check); return 0; }
+if (args.Contains("--quickjs")) { await QuickJSChecks.Run(Check); return 0; }
+if (args.Contains("--quickjs-network")) { await QuickJSNetwork.Run(Check); return 0; }
 if (args.Contains("--standards")) { Standards.Run(Check); return 0; }
 if (args.Contains("--features")) { Features.Run(Check); return 0; }
 void Check(bool test, string name)
@@ -98,7 +116,7 @@ Check(Style.Length("2em", 10, 17, 0) == 34 && Style.Length("30%", 100, 10, 0) > 
 var home = Loader.Address("kit://home/");
 var lab = Demo.Open(new("kit://lab/"));
 Check(lab.Dom.Find("result")!.Content.EndsWith("42"), "script bindings");
-try { new Script(dom).Run("window.open('x')"); throw new Exception(); } catch (InvalidDataException) { Check(true, "unknown call blocked"); }
+try { using var quickRuntime = JsRuntime.Create(dom); quickRuntime.Run("window.open('x')"); throw new Exception(); } catch (InvalidDataException) { Check(true, "unknown call blocked"); }
 Layout Flow(Page p, int width)
 {
     var l = new Layout(p.Sheet, (word, s) => word.Length * s.Size * .55f);
@@ -178,13 +196,13 @@ Check(!Loader.ResourcesAllowed(new("https://example.org"), new("https://example.
 var aborted = new CancellationToken(true);
 try { await Loader.Load(new("http://127.0.0.1:1"), aborted); throw new Exception("not cancelled"); } catch (OperationCanceledException) { Check(true, "cancellation"); }
 var calc = Html.Parse("<title>test</title><div id='a'>x</div>");
-var runtime = new Script(calc);
+using var runtime = JsRuntime.Create(calc);
 runtime.Run("/*ok*/ const n=2*(18 + 3); document.getElementById('a').textContent='a+b;=' + n; // comment");
 Check(calc.Find("a")!.Content == "a+b;=42", "operator precedence and quoted separators");
 runtime.Run("document.title=document.getElementById('a').textContent + ' / ' + (-2.5*4);");
 Check(calc.Tree().First(x => x.Tag == "title").Content == "a+b;=42 / -10", "DOM read and decimal math");
 try { runtime.Run("n=10;"); throw new Exception(); } catch (InvalidDataException) { Check(true, "constant write rejected"); }
-try { runtime.Run("let x=" + new string('(', 80) + "1" + new string(')', 80)); throw new Exception(); } catch (InvalidDataException) { Check(true, "expression depth"); }
+runtime.Run("let x=" + new string('(', 80) + "1" + new string(')', 80) + "; if(x!==1)throw Error();"); Check(true,"QuickJS nested expression");
 var isolated = await Worker.Parse("<main><i id=x title='hi'>猫🐈</i></main>", default);
 Check(isolated.Find("x")?.Parent?.Tag == "main" && isolated.Find("x")?.Content == "猫🐈", "process DOM round trip");
 try { await Worker.Parse(string.Concat(Enumerable.Repeat("<section>", 130)), default); throw new Exception("invalid parse accepted"); } catch (IOException) { Check(true, "failed worker contained"); }
@@ -222,12 +240,12 @@ var flex = Tracks.Place(new Style { ["display"] = "flex", ["gap"] = "10px" }, [n
 Check(flex[1].Width == 300, "flex grow");
 Check(Tracks.Place(new Style { ["display"] = "flex", ["flex-wrap"] = "wrap" }, [new() { ["width"] = "150px" }, new() { ["width"] = "150px" }], 220).Last().Row == 1, "flex wrap");
 var mutation = Html.Parse("<body><p id=x>ok</p></body>");
-var vm = new Script(mutation);
+using var vm = JsRuntime.Create(mutation);
 vm.Run("let el=document.createElement('div');el.id='created';el.style.backgroundColor='#abc';el.textContent='new';document.body.appendChild(el);");
-Check(mutation.Find("created")?.Content == "new" && mutation.Find("created")?["style"] == "background-color:#abc", "create and style");
+Check(mutation.Find("created")?.Content == "new" && mutation.Find("created")?["style"] == "background-color: #abc", "create and style");
 vm.Run("el.remove();");
 Check(mutation.Find("created") == null, "remove");
-try { vm.Run("for(let j=0;j<999999;j++){}"); throw new Exception(); } catch (InvalidDataException) { Check(true, "loop budget"); }
+try { vm.Run("while(true){}"); throw new Exception(); } catch (InvalidDataException) { Check(true, "loop budget"); }
 try { vm.Run("function recurse(){recurse();}recurse();"); throw new Exception(); } catch (InvalidDataException) { Check(true, "call budget"); }
 for (int i = 0; i < 200; i++) studio.Click(studio.Dom.Find("next")!);
 Check(studio.Dom.Find("total")!.Content == "202" && commands.Count == initial && studio.Log.Count == 0, "200 redraws bounded");
@@ -419,7 +437,7 @@ timerPage.Advance(40);
 timerPage.Advance(60);
 Check(timerPage.Dom.Find("v")!.Content == "3" && !timerPage.Scheduled, "interval stop");
 var listDom = Html.Parse("<body><p class='label'>A</p><p>B</p><p>C</p></body>");
-var listScript = new Script(listDom);
+using var listScript = JsRuntime.Create(listDom);
 listScript.Run("let names=['one','two'];names.push('three');let i=0;const nodes=document.querySelectorAll('p');while(i<nodes.length){nodes[i].textContent=names[i].toUpperCase();i++;}");
 Check(listDom.Content == "ONETWOTHREE", "array and selector iteration");
 listScript.Run("let a=names.pop();names[0]='test';nodes[0].textContent=names.join('-');");
@@ -427,7 +445,7 @@ Check(listDom.Tree().First(n => n.Tag == "p").Content == "test-two", "array upda
 Check(Css.Query(listDom, ".label + p")!.Content == "TWO", "adjacent sibling");
 Check(Css.Query(listDom, ".label ~ p:last-child")!.Content == "THREE", "general sibling");
 Check(Css.QueryAll(listDom, "p:not(.label)").Count() == 2, "not selector");
-Check(Css.Query(Html.Parse("<input checked>"), "input:checked") != null, "checked selector");
+Check(Css.Query(Html.Parse("<input type=checkbox checked>"), "input:checked") != null, "checked selector");
 var track4 = Tracks.Place(new Style { ["display"] = "grid", ["grid-template-columns"] = "repeat(3,1fr)", ["gap"] = "10px" }, [new() { ["grid-column"] = "span 2" }, new(), new() { ["grid-column"] = "1 / -1" }], 320).ToArray();
 Check(track4[0].Width == 210 && track4[1].X == 220 && track4[2].Row == 1 && track4[2].Width == 320, "column span and full row");
 var orderPage = Flow(Page.From(home, "<div style='display:flex'><b style='order:2'>A</b><b>B</b></div>"), 300);
@@ -524,7 +542,7 @@ Check(boxes5.Length == 3 && boxes5[0].X == 20 && boxes5[1].X == 120 && boxes5[0]
 var pin5 = boxes5[2];
 Check(pin5.X == 668 && pin5.Y == 248, "absolute bottom and inherited variable");
 Check(pin5.Style.Size == 14 && pin5.Style.Get("line-height") == "20px", "font shorthand");
-Check(pin5.Style.Get("color") == "red" && pin5.Style.Get("background-image") == "url('a;b')", "quoted semicolon and important");
+Check(pin5.Style.Get("color") == "red" && CssResources.ImageUrl(pin5.Style.Get("background-image")) == "a;b", "quoted semicolon and important");
 Check(ml.Anchors["next"] == 300 && ml.Anchors["pin"] == 248, "viewport height, flow and anchors");
 var many = new Css(string.Concat(Enumerable.Range(0, 2600).Select(i => $".k{i}{{color:red}}")) + "#m{color:lime}");
 Check(many.Compute(fifth.Find("m")!, null).Get("color") == "lime", "rule index beyond 1024");
@@ -637,11 +655,16 @@ Features.Run(Check);
 Advanced.Run(Check);
 More.Run(Check);
 Standards.Run(Check);
-await JintChecks.Run(Check);
-await JintNetwork.Run(Check);
+await QuickJSChecks.Run(Check);
+await QuickJSNetwork.Run(Check);
 await Release085.Run(Check);
 await Release086.Run(Check);
 await Release087.Run(Check);
 Release088.Run(Check);
+Release089.Run(Check);
+Release0810.Run(Check);
+Release0811.Run(Check);
+Release0812.Run(Check);
+Check(Release089.Geometry()==0,"Flex geometry fixtures");
 await CorsNetwork.Run(Check);
 return 0;

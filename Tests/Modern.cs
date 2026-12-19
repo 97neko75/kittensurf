@@ -91,7 +91,7 @@ static class Modern
         """);
         var f = fields.Find("f")!;
         var origin = new Uri("https://example.org/");
-        test(Css.QueryAll(fields, ":invalid").Count() == 3, "validation pseudo class");
+        test(Css.QueryAll(fields, ":invalid").Select(n => n["id"]).SequenceEqual(new[] { "f", "age", "email", "code" }), "invalid form and its three invalid fields");
         test(Css.Test(fields.Find("email")!, "input:required:placeholder-shown"), "required and placeholder");
         test(Css.Query(fields, "[name=x]:disabled") != null && Css.Query(fields, "[name=legend]:enabled") != null, "disabled fieldset legend");
         test(Forms.Problem(fields.Find("age")!)?.Contains("步长") == true, "number step");
@@ -113,7 +113,7 @@ static class Modern
         }
         catch (InvalidDataException) { test(true, "novalidate cannot override origin"); }
         var jsRoot = Html.Parse("<body><section id=panel><b>old</b></section><p id=out></p></body>");
-        var vm = new Script(jsRoot);
+        using var vm = JsRuntime.Create(jsRoot);
         vm.Run("const panel=document.querySelector('#panel'); const out=document.querySelector('#out'); panel.innerHTML='<i>A&amp;B</i>';panel.insertAdjacentHTML('beforeend','<b>C</b>');");
         var panel = jsRoot.Find("panel")!;
         test(panel.Content == "A&BC" && Html.Markup(panel) == "<i>A&amp;B</i><b>C</b>", "HTML fragment roundtrip");

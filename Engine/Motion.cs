@@ -6,47 +6,44 @@ public readonly record struct Frame(float X, float Y, float Opacity);
 public sealed class Motion
 {
     readonly Dictionary<string, SortedDictionary<float, Frame>> tracks = [];
-    static readonly Regex Keyframes = new(@"@keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})+\s*)\}", RegexOptions.NonBacktracking);
-    static readonly Regex Step = new(@"(from|to|[\d.]+%)\s*\{([^{}]*)\}", RegexOptions.NonBacktracking);
     static readonly Regex Part = new(@"(translateX|translateY|opacity)\s*[:(]\s*(-?[\d.]+)", RegexOptions.NonBacktracking);
     static float Number(string text, float fallback = 0) => float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) && float.IsFinite(n) ? Math.Clamp(n, -8192, 8192) : fallback;
-    public string Extract(string css) => Keyframes.Replace(css, m =>
+    internal void Define(string name,IEnumerable<LibCss.Entry> events)
     {
-        var track = new SortedDictionary<float, Frame>();
-        foreach (Match step in Step.Matches(m.Groups[2].Value))
+        var track=new SortedDictionary<float,Frame>();
+        string label="";
+        float x=0,y=0,a=1;
+        int depth=0;
+        foreach(var e in events)
         {
-            var label = step.Groups[1].Value;
-            float t = label switch
-            {
-                "from" => 0,
-                "to" => 1,
-                _ => Number(label.TrimEnd('%')) / 100
-            };
-            float x = 0, y = 0, a = 1;
-            foreach (Match p in Part.Matches(step.Groups[2].Value))
-            {
-                var value = Number(p.Groups[2].Value);
-                switch (p.Groups[1].Value)
+            if(e.Event==6){depth++;continue;}
+            if(e.Event==7){
+                if(--depth==1)
                 {
-                    case "translateX":
-                        x = value;
-                        break;
-                    case "translateY":
-                        y = value;
-                        break;
-                    case "opacity":
-                        a = Math.Clamp(value, 0, 1);
-                        break;
+                    foreach(var part in label.Split(','))
+                    {
+                        var key=part.Trim();
+                        float t=key switch{"from"=>0,"to"=>1,_ when key.EndsWith('%')=>Number(key[..^1],-1)/100,_=>-1};
+                        if(t>=0&&t<=1&&track.Count<64)track[t]=new(x,y,a);
+                    }
+                    x=y=0;a=1;
                 }
+                continue;
             }
-            track[t] = new(x, y, a);
-            if (track.Count >= 64)
-                break;
+            if(e.Event is not (8 or 9 or 10))continue;
+            if(depth==1){label=e.Text;continue;}
+            if(depth!=2||LibCss.Property(e) is not {} prop)continue;
+            if(prop.Key=="opacity")a=Math.Clamp(Number(prop.Value,1),0,1);
+            if(prop.Key!="transform")continue;
+            foreach(Match p in Part.Matches(prop.Value))
+            {
+                float value=Number(p.Groups[2].Value);
+                if(p.Groups[1].Value=="translateX")x=value;
+                if(p.Groups[1].Value=="translateY")y=value;
+            }
         }
-        if (track.Count > 0 && tracks.Count < 128)
-            tracks[m.Groups[1].Value] = track;
-        return "";
-    });
+        if(track.Count>0&&tracks.Count<128)tracks[name]=track;
+    }
     public Func<double, Frame>? Bind(string spec)
     {
         if (string.IsNullOrEmpty(spec))

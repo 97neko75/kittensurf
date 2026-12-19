@@ -38,7 +38,7 @@ static class Program
             }
             catch { return 5; }
         }
-        if (args.Contains("--check-jint"))
+        if (args.Contains("--check-quickjs"))
         {
             try
             {
@@ -117,7 +117,8 @@ static class Program
             }
             catch (Exception e) { Console.Error.WriteLine(e); return 1; }
         }
-        Application.Run(new Window(args.FirstOrDefault(a => !a.StartsWith("--"))));
+        var first=args.FirstOrDefault(a => !a.StartsWith("--"));
+        Application.Run(args.Contains("--compat-web") ? new CompatibilityWindow(first) : new Window(first));
         return 0;
     }
 }
@@ -177,6 +178,7 @@ class Window : Form
         Add(bar, "主页", () => Go("kit://home/"));
         bar.Items.Add(address);
         Add(bar, "前往", () => Go(address.Text));
+        Add(bar, "兼容打开", () => new CompatibilityWindow(address.Text).Show());
         star = Add(bar, "☆", Favorite);
         bar.Items.Add(favorites);
         Add(bar, "＋", () => New());
@@ -185,6 +187,7 @@ class Window : Form
         bar.Items.Add(menu);
         void Item(string label, Action f) => menu.DropDownItems.Add(label, null, (_, _) => f());
         Item("打开 HTML   Ctrl+O", Open);
+        Item("响应式排版演示 · Orbit", () => New(Path.Combine(AppContext.BaseDirectory, "Examples", "orbit.html")));
         Item("查找   Ctrl+F", Search);
         Item("全屏   F11", Fullscreen);
         Item("查找标签页   Ctrl+Shift+A", TabSearch);
@@ -543,7 +546,7 @@ class Window : Form
             double density = DeviceDpi / 96.0 * t.View.Zoom;
             float viewportWidth = Math.Max(1, t.View.ClientSize.Width / t.View.Zoom);
             float viewportHeight = Math.Max(1, t.View.ClientSize.Height / t.View.Zoom);
-            var page = await Task.Run(() => Loader.Load(url, token, !Environment.GetCommandLineArgs().Contains("--no-local-script"), density, !Environment.GetCommandLineArgs().Contains("--no-web-script"), Environment.GetCommandLineArgs().Contains("--legacy-script"), viewportWidth, viewportHeight), token);
+            var page = await Task.Run(() => Loader.Load(url, token, !Environment.GetCommandLineArgs().Contains("--no-local-script"), density, !Environment.GetCommandLineArgs().Contains("--no-web-script"), viewportWidth, viewportHeight), token);
             Dictionary<string, Raster> decoded;
             try
             {

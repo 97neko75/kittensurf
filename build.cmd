@@ -13,12 +13,14 @@ dotnet build kittensurf.sln -c Release -m:1 || goto fail
 dotnet run --project Tests -c Release --no-build || goto fail
 dotnet publish Browser -c Release -r win-x64 --self-contained false --no-restore -o out || goto fail
 copy /y README.md out\ >nul || goto fail
+copy /y demo.cmd out\ >nul || goto fail
+copy /y compat.cmd out\ >nul || goto fail
 copy /y check.cmd out\ >nul || goto fail
 copy /y check-sites.cmd out\ >nul || goto fail
 xcopy "Examples\*" "out\Examples" /E /I /Y >nul || goto fail
 start "" /wait "out\kittensurf.exe" --check
 if not "%errorlevel%"=="0" goto fail
-start "" /wait "out\kittensurf.exe" --check-jint
+start "" /wait "out\kittensurf.exe" --check-quickjs
 if not "%errorlevel%"=="0" goto fail
 start "" /wait "out\kittensurf.exe" --check-worker
 if not "%errorlevel%"=="0" goto fail

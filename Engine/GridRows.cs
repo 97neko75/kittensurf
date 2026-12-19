@@ -20,7 +20,7 @@ public static partial class Tracks
             text = text.Trim().ToLowerInvariant();
             if (text.StartsWith("minmax(") && text.EndsWith(')'))
             {
-                var range = CssSyntax.Split(text[7..^1], ',').Select(x => x.Trim()).ToArray();
+                var range = ComputedValues.Split(text[7..^1], ',').Select(x => x.Trim()).ToArray();
                 if (range.Length == 2)
                 {
                     float minimum = range[0] is "auto" or "min-content" or "max-content" ? 0 : Unit(range[0], 0);
@@ -38,16 +38,16 @@ public static partial class Tracks
         List<RowTrack> Expand(string source)
         {
             List<RowTrack> result = [];
-            foreach (var word in CssSyntax.Split(source, ' '))
+            foreach (var word in ComputedValues.Split(source, ' '))
             {
                 if (result.Count >= 256) break;
                 if (word.StartsWith('[')) continue;
                 if (word.StartsWith("repeat(") && word.EndsWith(')'))
                 {
-                    var args = CssSyntax.Split(word[7..^1], ',').Select(x => x.Trim()).ToArray();
+                    var args = ComputedValues.Split(word[7..^1], ',').Select(x => x.Trim()).ToArray();
                     if (args.Length == 2 && int.TryParse(args[0], out int repetitions))
                     {
-                        var group = CssSyntax.Split(args[1], ' ').Where(x => !x.StartsWith('[')).Select(Parse).ToArray();
+                        var group = ComputedValues.Split(args[1], ' ').Where(x => !x.StartsWith('[')).Select(Parse).ToArray();
                         for (int i = 0; i < Math.Clamp(repetitions, 0, 256) && result.Count < 256; i++)
                             result.AddRange(group.Take(256 - result.Count));
                     }

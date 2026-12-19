@@ -175,6 +175,7 @@ public sealed partial class Layout(Css sheet, Func<string, Style, float> measure
         sheet.ViewportHeight = Math.Max(1, height);
         Items.Clear();
         motion.Clear();
+        flexHeights.Clear();
         Anchors.Clear();
         viewport = new();
         var absolute = new List<Positioned>();
@@ -283,7 +284,7 @@ public sealed partial class Layout(Css sheet, Func<string, Style, float> measure
         float pl = P("padding-left") + border, pr = P("padding-right") + br, pt = P("padding-top") + bt;
         bool boxed = s.Get("box-sizing") == "border-box";
         float vertical = pt + P("padding-bottom") + bb;
-        float w = Math.Max(1, Math.Min(available - left - right, Math.Max(P("min-width"), Math.Min(s.Px("width", available, available), s.Px("max-width", available, available))) + (boxed ? 0 : pl + pr)));
+        float w = Math.Max(0, Math.Min(available - left - right, Math.Max(P("min-width"), Math.Min(s.Px("width", available, available), s.Px("max-width", available, available))) + (boxed ? 0 : pl + pr)));
         if (s.Get("margin-left") == "auto")
             left = Math.Max(0, (available - w - right) / (s.Get("margin-right") == "auto" ? 2 : 1));
         x += left;
@@ -403,7 +404,7 @@ public sealed partial class Layout(Css sheet, Func<string, Style, float> measure
         void Put(Node n, Style style, string? t, string? href, float width, float height, string? img = null, bool content = false)
         {
             float gap = space && (line.Count > 0 || boxes.Count > 0) ? measure(" ", style) : 0;
-            if (style.Get("white-space") is not ("pre" or "nowrap") && cx + width + gap > start + inner && (line.Count > 0 || boxes.Count > 0))
+            if (style.Get("white-space") is not ("pre" or "nowrap") && cx - start + width + gap > inner + .001f && (line.Count > 0 || boxes.Count > 0))
             {
                 Flush();
                 gap = 0;
@@ -448,7 +449,7 @@ public sealed partial class Layout(Css sheet, Func<string, Style, float> measure
                 if (st.Get("text-transform") == "lowercase")
                     word = word.ToLowerInvariant();
                 var width = word.Length > 512 ? float.MaxValue : measure(word, st);
-                if (width > inner && word.Length > 1 && (word.Length > 512 || st.Get("white-space") is not ("pre" or "nowrap")))
+                if (width > inner + .001f && word.Length > 1 && (word.Length > 512 || st.Get("white-space") is not ("pre" or "nowrap")))
                 {
                     var it = StringInfo.GetTextElementEnumerator(word);
                     while (it.MoveNext())
@@ -482,6 +483,13 @@ public sealed partial class Layout(Css sheet, Func<string, Style, float> measure
             var st = sheet.Compute(n, parent);
             if (st.Get("display") == "none" || st.Get("visibility") == "hidden")
                 return;
+            if (st.Get("display") == "contents")
+            {
+                Generated(n, st, href, "before");
+                foreach (var child in n.Children) Visit(child, st, href);
+                Generated(n, st, href, "after");
+                return;
+            }
             if (n["id"] != "")
                 Anchors.TryAdd(n["id"], cy);
             if (n.Tag == "a")

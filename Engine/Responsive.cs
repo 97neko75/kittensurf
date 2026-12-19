@@ -68,7 +68,7 @@ public static partial class Tracks
     {
         if (raw.Length is 0 or > 8192)
             return [];
-        var rows = CssSyntax.Split(raw, ' ').Take(65).Select(t => t.Trim('"', (char)39).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToArray();
+        var rows = ComputedValues.Split(raw, ' ').Take(65).Select(t => t.Trim('"', (char)39).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToArray();
         if (rows.Length is 0 or > 64 || rows[0].Length is 0 or > 64 || rows.Any(r => r.Length != rows[0].Length))
             return [];
         return rows;

@@ -2,65 +2,6 @@ namespace Kit;
 
 internal record Request(int Id, string Url, string Method = "GET", string? Headers = null, string? Body = null, string Credentials = "same-origin");
 internal record Reply(int Id, string Url, int Status, string Body, string ContentType = "", Dictionary<string, string>? Headers = null);
-public sealed partial class Script
-{
-    internal List<Request> Outbox = [];
-    readonly Dictionary<int, Future> waiting = [];
-    int serial;
-    internal bool Online;
-    sealed record Response(Reply Data)
-    {
-        public bool Used;
-    }
-    Future Fetch(object[] args)
-    {
-        if (!Online || args.Length != 1 || args[0] is not string url || url.Length > 4096 || serial == int.MaxValue || waiting.Count >= 64)
-            return Promise("reject", ["fetch unavailable"]);
-        var f = new Future();
-        waiting.Add(++serial, f);
-        Outbox.Add(new(serial, url));
-        return f;
-    }
-    internal void Receive(Reply reply)
-    {
-        if (!waiting.Remove(reply.Id, out var f))
-            return;
-        budget = 40000;
-        depth = 0;
-        if (reply.Status == 0)
-            Settle(f, "Network error", true);
-        else
-            Settle(f, new Response(reply));
-        Drain();
-    }
-    object ReadResponse(Response response, string member)
-    {
-        var data = response.Data;
-        switch (member)
-        {
-            case "ok":
-                return data.Status is >= 200 and <= 299;
-            case "status":
-                return (double)data.Status;
-            case "url":
-                return data.Url;
-            case "bodyUsed":
-                return response.Used;
-            case "text":
-            case "json":
-                if (response.Used)
-                    return Promise("reject", ["Body already read"]);
-                response.Used = true;
-                try
-                {
-                    return Promise("resolve", [member == "text" ? data.Body : ParseJson(data.Body)]);
-                }
-                catch (System.Text.Json.JsonException) { return Promise("reject", ["Invalid JSON"]); }
-            default:
-                throw new InvalidDataException("Response 成员未实现");
-        }
-    }
-}
 public sealed partial class Loader
 {
     static bool CorsAllows(HttpResponseMessage response, Uri origin, bool credentials)

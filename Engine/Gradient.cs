@@ -22,7 +22,7 @@ public record Gradient(float Degrees, string[] Colors, float[] Stops)
     {
         if (css.Length > 2048 || !css.StartsWith("linear-gradient(") || !css.EndsWith(')'))
             return null;
-        var args = CssSyntax.Split(css[16..^1], ',').Select(t => t.Trim()).ToArray();
+        var args = ComputedValues.Split(css[16..^1], ',').Select(t => t.Trim()).ToArray();
         if (args.Length is < 2 or > 17)
             return null;
         float angle = args[0] switch
@@ -50,7 +50,7 @@ public record Gradient(float Degrees, string[] Colors, float[] Stops)
         int previous = 0;
         for (int i = 0; i < count; i++)
         {
-            var parts = CssSyntax.Split(args[first + i], ' ').ToArray();
+            var parts = ComputedValues.Split(args[first + i], ' ').ToArray();
             if (parts.Length is < 1 or > 2)
                 return null;
             colors[i] = parts[0];

@@ -18,6 +18,7 @@ public sealed class Node(string tag, Node? parent = null, string data = "")
     public Dictionary<string, string> Attr { get; } = new(StringComparer.OrdinalIgnoreCase);
     public List<Node> Children { get; } = [];
     public string this[string key] => Attr.GetValueOrDefault(key, "");
+    internal bool SelectionCleared;
     internal string? SelectedImage { get; set; }
     public string ImageSource => SelectedImage ?? this["src"];
     public IEnumerable<Node> Tree()
@@ -160,7 +161,7 @@ public static partial class Html
         int i = 0, count = 0, depth = 0;
         Node? html = null, head = null, bodyElement = null, formPointer=null;
         Dictionary<Node,Node> fosterReturns = [];
-        bool standards=false;
+        bool standards=false, hasDoctype=false;
         bool afterBody = false, ended = false, framesetOk = true, afterFrameset = false;
         Node Make(Node parent, string tag, string data = "")
         {
@@ -195,6 +196,7 @@ public static partial class Html
         static bool Format(string tag) => tag is "a" or "b" or "big" or "code" or "em" or "font" or "i" or "nobr" or "s" or "small" or "strike" or "strong" or "tt" or "u";
         static bool Special(string tag) => tag is "div" or "p" or "button" or "section" or "article" or "li" or "ul" or "ol" or "aside" or "main" or "h1" or "h2" or "h3" or "header" or "footer" or "blockquote" or "pre" or "table";
         // Reparent a misnested formatting run around the first intervening block.
+        List<Node> dormant = [];
         bool Repair(string name)
         {
             if (!Format(name))
@@ -208,8 +210,18 @@ public static partial class Html
                     block = format;
                 format = format.Parent;
             }
-            if (format?.Parent == null || block == null)
-                return false;
+            if(format?.Parent==null)return false;
+            if(block==null)
+            {
+                // Reconstruct the still-active inline formatting on the next
+                // phrasing token, without introducing empty wrappers at EOF.
+                var remaining=new Stack<Node>();
+                for(var p=at;p!=null&&p!=format;p=OpenParent(p))
+                    if(Format(p.Tag))remaining.Push(p);
+                Close(name);
+                dormant.InsertRange(0,remaining);
+                return true;
+            }
             var resume = new Stack<Node>();
             for (var leaf = at; leaf != block; leaf = leaf.Parent!)
                 if (Format(leaf.Tag))
@@ -248,7 +260,6 @@ public static partial class Html
         }
         // Formatting elements closed by an implied paragraph end are reconstructed
         // when subsequent phrasing content is inserted.
-        List<Node> dormant = [];
         void CloseParagraph()
         {
             if (!InScope("p", true))
@@ -295,20 +306,28 @@ public static partial class Html
             }
             if (str.Length == 0)
                 return;
-            if (document && at.Tag is not ("style" or "script" or "title" or "textarea") && !HtmlWhitespace(str) && at != head && at != root)
+            if (document && at.Tag is not ("style" or "script" or "title" or "textarea") && at != head && at != root && (!HtmlWhitespace(str) || dormant.Count>0))
                 Reconstruct();
             string data = raw ? str : DecodeReferences(str);
             if (document && bodyElement?.Tag == "body" && at != head && !raw && !HtmlWhitespace(data))
                 framesetOk = false;
-            if (document && bodyElement?.Tag == "frameset" && (afterFrameset || ended))
+            if (document && at.Tag == "frameset")
+            {
+                data = string.Concat(data.Where(HtmlSpace));
+                if (data.Length == 0) return;
+            }
+            if (document && bodyElement?.Tag == "frameset" && at.Tag != "noframes" && (afterFrameset || ended))
             {
                 data = string.Concat(data.Where(HtmlSpace));
                 if (data.Length > 0) Make(html!, "#", data);
                 return;
             }
+            if(document && at.Tag=="colgroup" && !HtmlWhitespace(data))Close("colgroup");
             if (document && !HtmlWhitespace(data) && at.Tag is "table" or "tbody" or "thead" or "tfoot" or "tr" && Forms.Ancestor(at, "table") is { } fosterTable && fosterTable.Parent is { } parent)
             {
-                parent.Children.Insert(parent.Children.IndexOf(fosterTable), new Node("#", parent, data));
+                int slot=parent.Children.IndexOf(fosterTable);
+                if(slot>0 && parent.Children[slot-1].Tag=="#")parent.Children[slot-1].Data+=data;
+                else parent.Children.Insert(slot,new Node("#",parent,data));
                 return;
             }
             Make(at, "#", data);
@@ -341,13 +360,21 @@ public static partial class Html
             return null;
         }
         static bool TableTag(string tag) => tag is "caption" or "table" or "tbody" or "tfoot" or "thead" or "tr" or "td" or "th";
+        static bool Integration(Node p) => p.Tag switch
+        {
+            "foreignobject" or "desc" or "title" => Foreign.Namespace(p) == "svg",
+            "mi" or "mo" or "mn" or "ms" or "mtext" => Foreign.Namespace(p) == "math",
+            "annotation-xml" => Foreign.Namespace(p) == "math" &&
+                p["encoding"].ToLowerInvariant() is "text/html" or "application/xhtml+xml",
+            _ => false
+        };
         bool InScope(string name, bool button = false)
         {
             for (var p = at; p != null; p = OpenParent(p))
             {
                 if (p.Tag == name)
                     return true;
-                if (p.Tag is "html" or "table" or "td" or "th" or "template" or "marquee" or "object" or "applet" || button && p.Tag == "button")
+                if (Integration(p) || p.Tag is "html" or "table" or "td" or "th" or "template" or "marquee" or "object" or "applet" || button && p.Tag == "button")
                     return false;
             }
             return false;
@@ -385,9 +412,18 @@ public static partial class Html
                     i += 5;
                     continue;
                 }
-                int end = s.IndexOf("-->", i + 4, StringComparison.Ordinal);
-                Misc("#comment", s[(i + 4)..(end < 0 ? s.Length : end)]);
-                i = end < 0 ? s.Length : end + 3;
+                int start = i + 4, end = start;
+                if (s.AsSpan(start).StartsWith("->")) { Misc("#comment", ""); i = start + 2; continue; }
+                while (end < s.Length && !s.AsSpan(end).StartsWith("-->") && !s.AsSpan(end).StartsWith("--!>")) end++;
+                int finish = end;
+                if (end == s.Length)
+                {
+                    if (s.AsSpan(start).EndsWith("--!")) finish -= 3;
+                    else if (s.AsSpan(start).EndsWith("--")) finish -= 2;
+                    else if (s.AsSpan(start).EndsWith("-")) finish--;
+                }
+                Misc("#comment", s[start..finish]);
+                i = end == s.Length ? end : end + (s[end+2] == '!' ? 4 : 3);
                 continue;
             }
             if (s[i + 1] is '!' or '?' || s[i + 1] == '/' && i + 2 < s.Length && !char.IsAsciiLetter(s[i + 2]))
@@ -396,11 +432,12 @@ public static partial class Html
                 if (stop < 0)
                     stop = s.Length;
                 string value = s[(i + 2)..stop];
-                if (s[i + 1] == '!' && (value.Equals("doctype",StringComparison.OrdinalIgnoreCase)||value.StartsWith("doctype ", StringComparison.OrdinalIgnoreCase)))
+                if (s[i + 1] == '!' && value.StartsWith("doctype", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (at == root && html == null)
+                    if (at == root && html == null && !hasDoctype)
                     {
-                        var name=value.Length>8?value[8..].Trim().Split(' ')[0].ToLowerInvariant():"";
+                        hasDoctype = true;
+                        var name = value[7..].Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.ToLowerInvariant() ?? "";
                         standards=name=="html";
                         Misc("#doctype",name);
                     }
@@ -432,7 +469,7 @@ public static partial class Html
             }
             if (j == s.Length)
             {
-                Add(s[i..]);
+                if (s.AsSpan(i).SequenceEqual("</")) Add("</");
                 break;
             }
             var body = s[(i + 1)..j];
@@ -445,6 +482,8 @@ public static partial class Html
             var tag = m.Groups[1].Value.ToLowerInvariant();
             if (body[0] == '/')
             {
+                if (document && at.Tag == "noframes" && tag == "noframes") { Close(tag); continue; }
+                if (document && tag is "div" or "section" or "article" or "main" or "aside" or "nav" or "header" or "footer" or "blockquote" or "button" or "ul" or "ol" or "pre" && !InScope(tag)) continue;
                 if (document && bodyElement?.Tag == "frameset")
                 {
                     if (tag == "frameset" && !afterFrameset)
@@ -501,8 +540,11 @@ public static partial class Html
                     }
                     continue;
                 }
-                if (document && dormant.Any(n => n.Tag == tag))
-                    dormant.RemoveAll(n => n.Tag == tag);
+                if(document && Format(tag))
+                {
+                    int dormantIndex=dormant.FindLastIndex(n=>n.Tag==tag);
+                    if(dormantIndex>=0){dormant.RemoveAt(dormantIndex);continue;}
+                }
                 if (document && at == head && tag is not ("template" or "br"))
                     continue;
                 if (document && Repair(tag))
@@ -548,7 +590,7 @@ public static partial class Html
                 if (document && tag == "span" && at.Tag == "button")
                     continue;
                 if (document && tag == "p")
-                    CloseScoped("p", true);
+                    CloseParagraph();
                 else if (document && tag is "td" or "th" or "tr" or "tbody" or "thead" or "tfoot")
                 {
                     bool exists = false;
@@ -567,7 +609,8 @@ public static partial class Html
             }
             if (document)
             {
-                afterBody = ended = false;
+                if (tag != "noframes" || !afterFrameset) afterBody = ended = false;
+                if (tag == "body") framesetOk = false;
                 if (tag == "frameset")
                 {
                     if (!framesetOk || afterFrameset) continue;
@@ -610,15 +653,31 @@ public static partial class Html
                 Ensure(tag);
                 if (bodyElement?.Tag == "frameset" && at.Tag != "noframes" && tag is not ("frameset" or "frame" or "noframes" or "html"))
                     continue;
+                if(TableTag(tag))
+                {
+                    // Fostered content has a DOM parent before the table, but
+                    // row and cell tokens use the parser's open-element stack.
+                    for(Node? q=at;q!=null&&!TableTag(q.Tag);q=q.Parent)
+                    {
+                        if(!fosterReturns.TryGetValue(q,out var tableContext)||!TableTag(tableContext.Tag))continue;
+                        fosterReturns.Remove(q);
+                        Enter(tableContext);
+                        break;
+                    }
+                    if(tag=="table" && at.Tag is "table" or "tr" or "thead" or "tbody" or "tfoot" or "colgroup")
+                        Close("table");
+                }
                 if (TableTag(tag) && OpenAncestor("select") != null && OpenAncestor("table") == null)
                     continue;
-                if (Foreign.Namespace(at) != "" && at.Tag is not ("foreignobject" or "desc" or "title" or "mi" or "mo" or "mn" or "ms" or "mtext") && tag is "b" or "big" or "blockquote" or "body" or "br" or "center" or "code" or "dd" or "div" or "dl" or "dt" or "em" or "embed" or "h1" or "h2" or "h3" or "h4" or "h5" or "h6" or "head" or "hr" or "i" or "img" or "li" or "listing" or "menu" or "meta" or "nobr" or "ol" or "p" or "pre" or "ruby" or "s" or "small" or "span" or "strong" or "strike" or "sub" or "sup" or "table" or "tt" or "u" or "ul" or "var")
+                if (Foreign.Namespace(at) != "" && !Integration(at) && tag is "b" or "big" or "blockquote" or "body" or "br" or "center" or "code" or "dd" or "div" or "dl" or "dt" or "em" or "embed" or "h1" or "h2" or "h3" or "h4" or "h5" or "h6" or "head" or "hr" or "i" or "img" or "li" or "listing" or "menu" or "meta" or "nobr" or "ol" or "p" or "pre" or "ruby" or "s" or "small" or "span" or "strong" or "strike" or "sub" or "sup" or "table" or "tt" or "u" or "ul" or "var")
                 {
                     var ns = Foreign.Namespace(at);
-                    while (at.Parent != null && Foreign.Namespace(at) == ns && at.Tag is not ("foreignobject" or "desc" or "title" or "mi" or "mo" or "mn" or "ms" or "mtext"))
+                    while (at.Parent != null && Foreign.Namespace(at) == ns && !Integration(at))
                         Enter(at.Parent);
                 }
                 if (tag is "table" or "tbody" or "thead" or "tfoot" or "tr" or "td" or "th" or "caption" or "colgroup" && OpenAncestor("select") != null && OpenAncestor("table") != null)
+                    Close("select");
+                if(tag is "input" or "textarea" && OpenAncestor("select")!=null)
                     Close("select");
                 if (tag == "image" && Forms.Ancestor(at, "svg") == null)
                     tag = "img";
@@ -640,10 +699,12 @@ public static partial class Html
             }
             if (tag == "body" || at.Tag == "head" && tag is not ("title" or "meta" or "base" or "basefont" or "bgsound" or "link" or "style" or "script" or "noscript" or "noframes" or "template"))
                 Close("head");
-            if (tag is "div" or "p" or "section" or "h1" or "h2" or "ul" or "ol" or "address" or "article" or "aside" or "blockquote" or "details" or "dl" or "fieldset" or "figure" or "figcaption" or "listing" or "plaintext" or "summary" or "footer" or "form" or "header" or "hgroup" or "hr" or "main" or "menu" or "nav" or "pre" or "table" or "h3" or "h4" or "h5" or "h6" or "li" or "dt" or "dd")
+            if (tag is "xmp" or "div" or "p" or "section" or "h1" or "h2" or "ul" or "ol" or "address" or "article" or "aside" or "blockquote" or "details" or "dl" or "fieldset" or "figure" or "figcaption" or "listing" or "plaintext" or "summary" or "footer" or "form" or "header" or "hgroup" or "hr" or "main" or "menu" or "nav" or "pre" or "table" or "h3" or "h4" or "h5" or "h6" or "li" or "dt" or "dd")
             {
                 if(tag!="table"||standards||!document)CloseParagraph();
             }
+            if(document&&tag=="nobr"&&InScope("nobr"))Repair("nobr");
+            if(document&&tag=="a")dormant.RemoveAll(n=>n.Tag=="a");
             if (tag == "a" && Forms.Ancestor(at, "a") != null && (!document || !Repair("a")))
             {
                 var reopen = new Stack<Node>();
@@ -712,6 +773,8 @@ public static partial class Html
             }
             if (document)
             {
+                if (tag is "tr" or "td" or "th" or "tbody" or "thead" or "tfoot" && InScope("caption"))
+                    Close("caption");
                 if (at.Tag == "colgroup" && tag != "col")
                     Close("colgroup");
                 if (tag is "colgroup" or "col" && at.Tag != "colgroup")
@@ -730,7 +793,7 @@ public static partial class Html
                 Implicit("tr");
             if (tag == "form" && (document?formPointer!=null:Forms.Ancestor(at, "form") != null))
                 continue;
-            if (document && tag is not ("address" or "article" or "aside" or "blockquote" or "details" or "div" or "dl" or "fieldset" or "figure" or "figcaption" or "listing" or "plaintext" or "summary" or "footer" or "form" or "header" or "h1" or "h2" or "h3" or "h4" or "h5" or "h6" or "hr" or "li" or "main" or "nav" or "ol" or "p" or "pre" or "section" or "table" or "ul" or "script" or "style"))
+            if (document && tag is not ("base" or "basefont" or "bgsound" or "meta" or "link" or "address" or "article" or "aside" or "blockquote" or "details" or "div" or "dl" or "fieldset" or "figure" or "figcaption" or "listing" or "plaintext" or "summary" or "footer" or "form" or "header" or "h1" or "h2" or "h3" or "h4" or "h5" or "h6" or "hr" or "li" or "main" or "nav" or "ol" or "p" or "pre" or "section" or "table" or "ul" or "script" or "style"))
                 Reconstruct();
             var node = new Node(tag, at);
             if(document && at.Tag is "table" or "tbody" or "thead" or "tfoot" or "tr" &&
@@ -748,6 +811,9 @@ public static partial class Html
                 var g = m.Groups;
                 node.Attr.TryAdd(document ? g[1].Value.ToLowerInvariant() : g[1].Value, DecodeReferences(g[2].Value + g[3].Value + g[4].Value, true));
             }
+            if(document&&tag=="input"&&!node["type"].Equals("hidden",StringComparison.OrdinalIgnoreCase)&&
+                at.Tag is "table" or "tr" or "tbody" or "tfoot" or "thead"&&OpenAncestor("table") is {} owner&&owner.Parent is {} tableHost)
+                tableHost.Insert(node,tableHost.Children.IndexOf(owner));
             if (document && tag == "form" && at.Tag is "table" or "tbody" or "thead" or "tfoot" or "tr")
                 continue;
             if (Void.Contains(tag) || tag is "frame" || body.EndsWith('/') && (tag is "svg" or "math" || Forms.Ancestor(at, "svg") != null || Forms.Ancestor(at, "math") != null))
@@ -755,8 +821,15 @@ public static partial class Html
             if (++depth > 100)
                 throw new InvalidDataException("嵌套过深");
             at = node;
-            if (tag is "textarea" or "pre" or "listing" && i < s.Length && s[i] == '\n')
-                i++;
+            if(tag is "textarea" or "pre" or "listing" && i<s.Length)
+            {
+                if(s[i]=='\n')i++;
+                else if(s[i]=='&')
+                {
+                    var leading=Regex.Match(s.AsSpan(i,Math.Min(24,s.Length-i)).ToString(),@"^&(?:NewLine;|#(?:0*10|[xX]0*[aA])(?![0-9a-fA-F]);?)");
+                    if(leading.Success)i+=leading.Length;
+                }
+            }
             if (document && tag == "plaintext" && Foreign.Namespace(node) == "")
             {
                 Add(s[i..], true);

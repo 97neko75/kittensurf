@@ -26,6 +26,7 @@ public partial record Page(Uri Url, string Source, Node Dom, Css Sheet, Dictiona
         Live?.Dispose();
         Live = null;
         EventTime = null;
+        script?.Dispose();
         script = null;
     }
     internal void Refresh(bool initialize = false)
@@ -45,7 +46,7 @@ public partial record Page(Uri Url, string Source, Node Dom, Css Sheet, Dictiona
         previous = css;
         UpdateResponsiveImages();
     }
-    Script? script;
+    JsRuntime? script;
     public async Task<Dictionary<string, Raster>> DecodeImages(CancellationToken ct)
     {
         Dictionary<string, Raster> result = [];
@@ -99,6 +100,7 @@ public partial record Page(Uri Url, string Source, Node Dom, Css Sheet, Dictiona
     {
         try
         {
+            script?.ResetDirty();
             var change = Live?.Step(time) ?? (script?.Advance(time) == true);
             if (change && LayoutDirty)
                 Refresh();
@@ -110,15 +112,13 @@ public partial record Page(Uri Url, string Source, Node Dom, Css Sheet, Dictiona
     {
         Refresh(true);
         Dom.ScriptEnabled = true;
-        script = new(Dom);
-        RunScripts(script, Dom, external, Log);
+        script?.Dispose();
+        script = JsRuntime.Create(Dom, url: Url.AbsoluteUri);
+        script.RunScripts(Dom, external);
+        Log.AddRange(script.DrainErrors());
         Refresh();
     }
     internal static bool HasPolicy(Node root) => root.Tree().Any(n => n.Tag == "meta" && n["http-equiv"].Trim().Equals("Content-Security-Policy", StringComparison.OrdinalIgnoreCase));
-    internal static Node[] Classic(Node root) => root.Tree()
-        .Where(n => n.Tag == "script" && n["type"].Trim().ToLowerInvariant() is "" or "text/javascript" or "application/javascript")
-        .Where(n => Forms.Ancestor(n, "template") == null && Forms.Ancestor(n, "noscript") == null)
-        .Take(48).OrderBy(n => n["src"] != "" && n.Attr.ContainsKey("defer")).ToArray();
     internal static Node[] ScriptNodes(Node root) => root.Tree()
         .Where(n => n.Tag == "script" && n["type"].Trim().ToLowerInvariant() is "" or "text/javascript" or "application/javascript" or "module")
         .Where(n => !n.Attr.ContainsKey("nomodule") || n["type"].Equals("module", StringComparison.OrdinalIgnoreCase))
@@ -132,26 +132,6 @@ public partial record Page(Uri Url, string Source, Node Dom, Css Sheet, Dictiona
             new UriBuilder(page) { Fragment = "__kit_module_" + index }.Uri;
     }
     static Node RootOf(Node n) { while (n.Parent != null) n = n.Parent; return n; }
-    internal static void RunScripts(Script vm, Node root, IReadOnlyDictionary<Node, string>? external, List<string> log)
-    {
-        var nodes = Classic(root);
-        foreach (var n in nodes)
-        {
-            string? code = !n.Attr.ContainsKey("src") ? n.Content : external?.GetValueOrDefault(n);
-            if (code == null)
-                continue;
-            try
-            {
-                vm.Run(code);
-            }
-            catch (Exception ex) { log.Add(ex.Message); }
-        }
-        try
-        {
-            vm.Ready();
-        }
-        catch (Exception ex) { log.Add(ex.Message); }
-    }
     public Uri BaseUrl => Loader.DocumentBase(Url, Dom);
     public bool Click(Node node)
     {
@@ -207,7 +187,7 @@ public sealed partial class Loader
     static readonly HttpClient client = new(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All, AllowAutoRedirect = false, UseCookies = false })
     {
         Timeout = TimeSpan.FromSeconds(18),
-        DefaultRequestHeaders = { { "User-Agent", "kittensurf/0.8.8" }, { "Accept-Language", "zh-CN,zh;q=0.9,en;q=0.7" } }
+        DefaultRequestHeaders = { { "User-Agent", "kittensurf/0.8.12" }, { "Accept-Language", "zh-CN,zh;q=0.9,en;q=0.7" } }
     };
     static readonly SemaphoreSlim requests = new(8);
     static readonly CookieContainer cookies = new();
@@ -377,7 +357,7 @@ public sealed partial class Loader
     {
         if (spec.Length > 16384 || !double.IsFinite(scale) || scale <= 0) return null;
         float sourceSize = Math.Max(1, viewportWidth);
-        foreach (string rawSize in CssSyntax.Split(sizes, ',').Take(32))
+        foreach (string rawSize in ComputedValues.Split(sizes, ',').Take(32))
         {
             string item = rawSize.Trim();
             if (item.Length == 0) continue;
@@ -508,19 +488,13 @@ public sealed partial class Loader
     static async Task<string> ExpandStyles(Uri page, Uri basis, string css, CancellationToken token,
         HashSet<string>? visited = null, int depth = 0)
     {
-        css = Regex.Replace(css, """^\s*@charset\s+["'][^"']+["']\s*;""", "",
-            RegexOptions.IgnoreCase | RegexOptions.NonBacktracking);
         visited ??= new(StringComparer.Ordinal) { basis.AbsoluteUri };
         if (depth >= 5 || css.Length > 1000000) return CssResources.Resolve(css, basis);
         var result = new StringBuilder();
-        int offset = 0;
-        for (int n = 0; n < 16; n++)
+        var imports=CssResources.Imports(css,out int offset);
+        foreach(var (raw,media) in imports)
         {
-            var match = CssResources.Import.Match(css, offset);
-            if (!match.Success) break;
-            offset = match.Index + match.Length;
-            string raw = Enumerable.Range(1, 5).Select(i => match.Groups[i]).First(g => g.Success).Value;
-            string condition = match.Groups[6].Value.Trim();
+            string condition=media;
             if (!Uri.TryCreate(basis, raw, out var target) || !visited.Add(target.AbsoluteUri)) continue;
             try
             {
@@ -650,7 +624,7 @@ public sealed partial class Loader
         }
         return sources;
     }
-    public static async Task<Page> Load(Uri url, CancellationToken ct, bool localScript = false, double density = 1, bool webScript = false, bool legacyScript = false, float viewportWidth = 1024, float viewportHeight = 768)
+    public static async Task<Page> Load(Uri url, CancellationToken ct, bool localScript = false, double density = 1, bool webScript = false, float viewportWidth = 1024, float viewportHeight = 768)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(60));
@@ -689,15 +663,27 @@ public sealed partial class Loader
                     {
                         preloaded = await PreloadStyles(url, root, token);
                         var files = await ExternalScripts(url, root, log, token);
-                        var modules = legacyScript ? new Dictionary<string, string>() : await ModuleSources(url, root, files, token);
+                        var modules = await ModuleSources(url, root, files, token);
                         init.CancelAfter(25000);
-                        live = await Task.Run(() => new Worker.Session(url, source, files, log, init.Token, useJint: !legacyScript,
-                            styles: preloaded, viewportWidth: viewportWidth, viewportHeight: viewportHeight, modules: modules), init.Token);
+                        Task<Worker.Session> Start(Dictionary<int,string> scripts) =>
+                            Task.Run(() => new Worker.Session(url, source, scripts, log, init.Token,
+                                styles: preloaded, viewportWidth: viewportWidth, viewportHeight: viewportHeight, modules: modules), init.Token);
+                        try { live = await Start(files); }
+                        catch(IOException) when (!init.IsCancellationRequested && files.Count>0 && modules.Count>0)
+                        {
+                            // No initial snapshot reached the broker, so no script requests
+                            // have been sent. Retry once without external classic scripts.
+                            var nodes=Page.ScriptNodes(root);
+                            var subset=files.Where(kv=>nodes[kv.Key]["type"].Equals("module",StringComparison.OrdinalIgnoreCase)).ToDictionary();
+                            if(subset.Count==files.Count)throw;
+                            log.Add("脚本进程启动失败，跳过外部经典脚本后重试");
+                            live=await Start(subset);
+                        }
                         root = live.Root;
                     }
-                    catch (Exception) when (!token.IsCancellationRequested)
+                    catch (Exception ex) when (!token.IsCancellationRequested)
                     {
-                        log.Add("脚本初始化失败，保留静态文档");
+                        log.Add("脚本初始化失败，保留静态文档 · " + ex.GetType().Name + " " + ex.Message);
                     }
                 }
             }
@@ -886,9 +872,9 @@ public sealed partial class Loader
                 {
                     using var init = CancellationTokenSource.CreateLinkedTokenSource(token);
                     preloaded = await PreloadStyles(url, root, token);
-                    var modules = legacyScript ? new Dictionary<string, string>() : await ModuleSources(url, root, scripts, token);
+                    var modules = await ModuleSources(url, root, scripts, token);
                     init.CancelAfter(25000);
-                    live = await Task.Run(() => new Worker.Session(url, source, scripts, log, init.Token, useJint: !legacyScript,
+                    live = await Task.Run(() => new Worker.Session(url, source, scripts, log, init.Token, 
                         styles: preloaded, viewportWidth: viewportWidth, viewportHeight: viewportHeight, modules: modules), init.Token);
                     live.Root.ScriptEnabled = true;
                     page = page with { Dom = live.Root, Live = live };

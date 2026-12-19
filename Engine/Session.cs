@@ -7,7 +7,7 @@ public static partial class Worker
 {
     record Row(int Id, int Depth, string Tag, string Text, Dictionary<string, string> Attr, string Validity, List<CanvasOp>? Ink);
     record Edit(int Id, string? Value, bool Checked, bool Selected, bool Open);
-    record Command(string? Source = null, Dictionary<int, string>? Files = null, int Target = 0, string Kind = "", double Time = 0, List<Edit>? Changes = null, Reply[]? Replies = null, bool Jint = false, bool Online = false, string? Url = null,
+    record Command(string? Source = null, Dictionary<int, string>? Files = null, int Target = 0, string Kind = "", double Time = 0, List<Edit>? Changes = null, Reply[]? Replies = null, bool Online = false, string? Url = null,
         Dictionary<string, string>? Styles = null, float Width = 1024, float Height = 768,
         Dictionary<string, string>? Modules = null, string Cookie = "", Dictionary<string, string>? Storage = null,
         int ImageWidth = 0, int ImageHeight = 0, string ImageSource = "");
@@ -47,15 +47,13 @@ public static partial class Worker
                 return 4;
             var scripts = Page.ScriptNodes(root);
             var files = first.Files!.ToDictionary(p => scripts[p.Key], p => p.Value);
-            using var js = first.Jint ? JsRuntime.Create(root, first.Online, first.Url, first.Styles, first.Width, first.Height, first.Modules, first.Cookie, first.Storage) : null;
-            var vm = js == null ? new Script(root) { Online = true } : null;
+            using var js = JsRuntime.Create(root, first.Online, first.Url, first.Styles, first.Width, first.Height, first.Modules, first.Cookie, first.Storage);
             Dictionary<Node, int> ids = [];
             Dictionary<int, Node> visible = [];
             Queue<Reply> replies = new();
             int next = 0;
             List<string> errors = [];
-            if (js != null) js.RunScripts(root, files);
-            else Page.RunScripts(vm!, root, files, errors);
+            js.RunScripts(root, files);
             void Publish(bool dirty, bool handled, bool prevented)
             {
                 List<Row>? rows = null;
@@ -77,14 +75,12 @@ public static partial class Worker
                     Walk(root, 0);
                     ids = visible.ToDictionary(p => p.Value, p => p.Key);
                 }
-                if (js != null) errors.AddRange(js.DrainErrors());
-                Send(output, new Snapshot(rows, replies.Count != 0 || (js?.Scheduled ?? vm?.Scheduled) == true, handled, prevented,
-                    js?.Outbox ?? vm?.Outbox ?? [], errors, js?.DrainConsole() ?? [], js?.DrainCookies() ?? [], js?.DrainStorage()));
-                js?.Outbox.Clear();
-                vm?.Outbox.Clear();
+                errors.AddRange(js.DrainErrors());
+                Send(output, new Snapshot(rows, replies.Count != 0 || js.Scheduled, handled, prevented,
+                    js.Outbox, errors, js.DrainConsole(), js.DrainCookies(), js.DrainStorage()));
+                js.Outbox.Clear();
                 errors.Clear();
-                vm?.ResetDirty();
-                js?.ResetDirty();
+                js.ResetDirty();
             }
             Publish(true, false, false);
             while (true)
@@ -114,15 +110,14 @@ public static partial class Worker
                 try
                 {
                     if (c.Kind == "viewport")
-                        js?.Resize(root, Math.Clamp(c.Width, 1, 16384), Math.Clamp(c.Height, 1, 16384));
+                        js.Resize(root, Math.Clamp(c.Width, 1, 16384), Math.Clamp(c.Height, 1, 16384));
                     else if (c.Target != 0)
                     {
-                        vm?.SyncTime(c.Time);
-                        js?.SyncTime(c.Time);
-                        if (js != null && c.Kind == "load" && c.ImageWidth > 0 && c.ImageHeight > 0)
+                        js.SyncTime(c.Time);
+                        if (c.Kind == "load" && c.ImageWidth > 0 && c.ImageHeight > 0)
                             js.ImageReady(visible[c.Target], c.ImageSource, c.ImageWidth, c.ImageHeight);
-                        handled = js != null ? js.Fire(visible[c.Target], c.Kind) : vm!.Fire(visible[c.Target], c.Kind);
-                        prevented = js?.Prevented ?? vm!.Prevented;
+                        handled = js.Fire(visible[c.Target], c.Kind);
+                        prevented = js.Prevented;
                     }
                 }
                 catch (Exception ex) { errors.Add(ex.Message); prevented = handled = c.Target != 0; }
@@ -130,21 +125,16 @@ public static partial class Worker
                     try
                     {
                         var reply = replies.Dequeue();
-                        if (js != null) js.Receive(reply);
-                        else vm?.Receive(reply);
+                        js.Receive(reply);
                     }
                     catch (Exception ex) { errors.Add(ex.Message); }
-                // The legacy VM clears its dirty flag when advancing timers.
-                // Preserve mutations made by network callbacks in this turn.
-                bool dirtyBeforeTimers = vm?.LayoutDirty == true;
                 if (c.Target == 0 && c.Kind != "viewport" && slice.ElapsedMilliseconds < 500)
                     try
                     {
-                        if (js != null) js.Advance(c.Time);
-                        else vm?.Advance(c.Time);
+                        js.Advance(c.Time);
                     }
                     catch (Exception ex) { errors.Add(ex.Message); }
-                Publish(js?.Dirty ?? (dirtyBeforeTimers || vm!.LayoutDirty), handled, prevented);
+                Publish(js.Dirty, handled, prevented);
             }
         }
         catch (EndOfStreamException) { return 0; }
@@ -172,7 +162,7 @@ public static partial class Worker
         internal Node Root => nodes[1];
         internal bool Scheduled => !closed && (active || pending.Count != 0);
         internal bool Dirty, Prevented;
-        internal Session(Uri uri, string html, Dictionary<int, string> scripts, List<string> messages, CancellationToken token, bool useJint = false, Dictionary<string, string>? styles = null,
+        internal Session(Uri uri, string html, Dictionary<int, string> scripts, List<string> messages, CancellationToken token, Dictionary<string, string>? styles = null,
             float viewportWidth = 1024, float viewportHeight = 768, Dictionary<string, string>? modules = null)
         {
             origin = uri;
@@ -195,12 +185,19 @@ public static partial class Worker
             {
                 if (OperatingSystem.IsWindows())
                     job = Limit(child, session: true);
-                Exchange(new(html, scripts, Jint: useJint, Online: uri.Scheme is "http" or "https", Url: uri.AbsoluteUri,
+                Exchange(new(html, scripts, Online: uri.Scheme is "http" or "https", Url: uri.AbsoluteUri,
                     Styles: styles, Width: viewportWidth, Height: viewportHeight, Modules: modules,
                     Cookie: Loader.ScriptCookies(uri), Storage: Loader.ReadStorage(uri)), token);
                 _ = Root;
             }
-            catch { Dispose(); throw; }
+            catch (Exception ex)
+            {
+                try { child.WaitForExit(250); } catch (InvalidOperationException) { }
+                string reason = diagnostics.TryDequeue(out var info) ? info : child.HasExited ? "worker exit=" + child.ExitCode : "";
+                Dispose();
+                if(reason.Length>0 && !token.IsCancellationRequested)throw new IOException(reason,ex);
+                throw;
+            }
         }
         static Edit State(int id, Node n) => new(id, n.Attr.GetValueOrDefault("value"), n.Attr.ContainsKey("checked"), n.Attr.ContainsKey("selected"), n.Attr.ContainsKey("open"));
         void Replace(List<Row> rows)

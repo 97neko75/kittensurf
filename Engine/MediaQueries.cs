@@ -197,5 +197,5 @@ public partial class Css
     }
 
     public static bool MediaMatches(string query, float width, float height) =>
-        query.Length is > 0 and <= 2048 && CssSyntax.Split(query, ',').Any(q => Branch(q)(width, height));
+        query.Length is > 0 and <= 2048 && ComputedValues.Split(query, ',').Any(q => Branch(q)(width, height));
 }

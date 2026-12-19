@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Orbit / Field recordings</title>
+<style>
+*{box-sizing:border-box}
+body{background:#f3f3ed;color:#182f32;font-family:Arial;margin:0}
+main{padding:24px 44px}
+nav,.bar,.feed,.tags,.tile,.meta{display:flex;align-items:center}
+nav{height:56px;gap:26px;font-size:15px}
+.brand{font-size:28px;font-weight:bold;margin-right:20px}
+.search{border:0;width:300px;height:42px;flex:1 180px;max-width:380px;margin-left:auto;padding:10px 20px;border-radius:30px;background:#ffffff;color:#647879}
+.avatar{background:#154444;color:white;padding:10px 14px;border-radius:30px}
+.hero{margin:20px 0 28px;background:#103638;border-radius:20px;padding:36px 40px;color:#f8f7e8;display:flex;align-items:center;gap:20px}
+.read{flex:1 240px;min-width:0}
+.kicker{font-weight:bold;color:#c4e999;font-size:13px}
+.name{font-size:44px;line-height:54px;font-weight:bold;margin:16px 0 8px}
+.sub{font-size:16px;color:#c4d9cf}
+.art{flex:0 1 48%;min-width:0}
+svg{display:block;width:100%;height:auto}
+.bar{justify-content:space-between;margin-bottom:18px}
+.title{font-size:24px;font-weight:bold}
+.tags{gap:8px}
+.pill{padding:8px 16px;background:#e3e8df;border-radius:30px;font-size:14px}
+.tile:hover,.pill:hover{background:#e5f6d4}
+[role="button"]{cursor:pointer}
+.pill.active{background:#c2eb91}
+.feed{flex-flow:row wrap;gap:22px;align-items:flex-start}
+.tile{flex:1 1 22%;min-width:0;flex-direction:column;align-items:stretch;background:white;border-radius:14px;padding:10px}
+.label{font-size:18px;font-weight:bold;margin:12px 6px 0}
+.meta{font-size:13px;color:#547170;justify-content:space-between;margin:6px}
+@media(max-width:900px){.tile{flex-basis:42%}.hero{padding:20px}.name{font-size:28px}.search{display:none}main{padding:16px}}
+@media(max-width:540px){.hero{flex-direction:column;align-items:stretch}.art,.read{flex:none}.tile{flex-basis:100%}.hide{display:none}.title{font-size:18px}.pill{padding:6px 10px;font-size:12px}nav{gap:14px}.avatar{margin-left:auto}}
+</style></head><body><main>
+<nav><div class="brand">Orbit.</div><div id="discover" role="button">Discover</div><div class="hide" id="recent" role="button">Recent</div><input type="search" id="search" class="search" placeholder="Search recordings" aria-label="Search recordings"><div class="avatar">KS</div></nav>
+<div class="hero"><div class="read"><div class="kicker">FEATURED SERIES  /  01</div><div class="name">After the tide</div><div class="sub">Coastal sounds from the North Atlantic</div></div><div class="art" id="cover"></div></div>
+<div class="bar"><div class="title">Field recordings</div><div class="tags"><div id="latest" role="button" class="pill active">Latest</div><div id="popular" role="button" class="pill">Popular</div></div></div>
+<div class="feed" id="feed"></div></main>
+<script>
+const recordings=[
+ ['Amber valley','Morocco','18:04','#f9c191','#eb865c','#983e35','#562a32'],
+ ['Glass lake','Norway','26:33','#a3d2d5','#5c9fa6','#2b7076','#164550'],
+ ['Blue hour','Iceland','13:20','#cac1ed','#928dcc','#555887','#272f55'],
+ ['Into the pines','Canada','31:09','#e2e4a0','#91b479','#467769','#183d3b'],
+ ['Far horizon','Chile','24:18','#e2b5c2','#be7697','#864b70','#463657'],
+ ['Echo ridge','Nepal','16:45','#adc9ed','#789dd4','#43689e','#1d3456'],
+ ['Salt flats','Bolivia','10:58','#f5db96','#cb9159','#b35536','#66342a'],
+ ['River bend','Japan','19:22','#b7d8bd','#6aaca4','#357881','#13394a']];
+function art(r,i,wide) {
+ const w=wide?560:320,h=wide?206:170,k=i%3*28;
+ return '<svg viewBox="0 0 '+w+' '+h+'" width="'+w+'" height="'+h+'">'+
+ '<rect width="'+w+'" height="'+h+'" fill="'+r[3]+'"/><circle cx="'+(w*.72-k)+'" cy="58" r="35" fill="#fff4c8"/>'+
+ '<path d="M0 115 L'+(72+k)+' 38 L185 102 L'+(w*.8)+' 62 L'+w+' 90 V'+h+' H0 Z" fill="'+r[4]+'"/>'+
+ '<path d="M0 88 L'+(140-k)+' 125 L'+(w*.75)+' 85 L'+w+' 112 V'+h+' H0 Z" fill="'+r[5]+'"/>'+
+ '<path d="M0 120 L'+(92+k)+' 147 L'+w+' 116 V'+h+' H0 Z" fill="'+r[6]+'"/></svg>';
+}
+document.querySelector('#cover').innerHTML=art(recordings[1],1,true);
+const feed=document.querySelector('#feed');
+const $=s=>document.querySelector(s), historyIds=[], popular=[4,6,0,5,7,2,3,1];
+let byPopularity=false, recentOnly=false;
+function render(){
+ const query=$('#search').value.trim().toLowerCase();
+ const order=recentOnly?historyIds:byPopularity?popular:recordings.map((r,i)=>i);
+ $('.title').textContent=recentOnly?'Recently viewed':'Field recordings';
+ $('#popular').classList.toggle('active',byPopularity&&!recentOnly);
+ $('#latest').classList.toggle('active',!byPopularity&&!recentOnly);
+ feed.replaceChildren();
+ for(const i of order){
+   const r=recordings[i];
+   if(!(r[0]+' '+r[1]).toLowerCase().includes(query))continue;
+   const card=document.createElement('article');
+   card.className='tile';card.dataset.index=i;card.id='track'+i;card.setAttribute('role','button');
+   card.innerHTML='<div>'+art(r,i,false)+'</div><div class="label">'+r[0]+'</div><div class="meta"><div>'+r[1]+'</div><div>'+r[2]+'</div></div>';
+   feed.append(card);
+ }
+ if(!feed.children.length)feed.textContent=recentOnly&&!historyIds.length?'Choose a recording to start your list.':'No recordings found.';
+}
+feed.addEventListener('click',e=>{
+ const card=e.target.closest('article');
+ if(!card)return;
+ const i=Number(card.dataset.index),r=recordings[i],previous=historyIds.indexOf(i);
+ if(previous>=0)historyIds.splice(previous,1);
+ historyIds.unshift(i);
+ $('.kicker').textContent='FIELD NOTES  /  '+String(i+1).padStart(2,'0');
+ $('.name').textContent=r[0];$('.sub').textContent=r[1]+'  /  '+r[2];
+ $('#cover').innerHTML=art(r,i,true);
+ if(recentOnly)render();
+});
+$('#popular').onclick=()=>{recentOnly=false;byPopularity=true;render();};
+$('#latest').onclick=()=>{recentOnly=false;byPopularity=false;render();};
+$('#recent').onclick=()=>{recentOnly=true;$('#search').value='';render();};
+$('#discover').onclick=()=>{recentOnly=byPopularity=false;$('#search').value='';render();};
+$('#search').addEventListener('input',render);
+render();
+</script></body></html>

@@ -1,32 +1,9 @@
 using System.Text.Json;
-using Acornima;
-using Acornima.Ast;
-using Jint.Runtime.Modules;
-
 namespace Kit;
-
-// The script process can only read modules already supplied by the broker.
-sealed class PageModuleLoader(Dictionary<string, string> sources) : ModuleLoader
+static class PageModuleLoader
 {
     internal const int MaxModule = 4_000_000;
     internal const int MaxGraph = 8_000_000;
-    const string MissingPrefix = "kit-missing:///";
-    public override ResolvedSpecifier Resolve(string? referencingModuleLocation, ModuleRequest request)
-    {
-        string spec = request.Specifier;
-        Uri? uri;
-        if (spec.Contains("://", StringComparison.Ordinal) && Uri.TryCreate(spec, UriKind.Absolute, out uri) ||
-            (spec.StartsWith("./", StringComparison.Ordinal) || spec.StartsWith("../", StringComparison.Ordinal) || spec.StartsWith('/')) &&
-            Uri.TryCreate(referencingModuleLocation, UriKind.Absolute, out var parent) && Uri.TryCreate(parent, spec, out uri))
-            return new(request, uri!.AbsoluteUri, uri, SpecifierType.RelativeOrAbsolute);
-        // Resolve an unmapped bare specifier to a module that fails in JS.
-        // Dynamic import then rejects its promise and execution can continue.
-        var missing = new Uri(MissingPrefix + Uri.EscapeDataString(spec));
-        return new(request, missing.AbsoluteUri, missing, SpecifierType.RelativeOrAbsolute);
-    }
-    protected override string LoadModuleContents(Jint.Engine engine, ResolvedSpecifier resolved) =>
-        sources.TryGetValue(resolved.Key, out var code) ? code : resolved.Key.StartsWith(MissingPrefix, StringComparison.Ordinal)
-            ? "throw new TypeError('Unresolved module specifier');" : "throw new TypeError('Module not loaded');";
 }
 
 public static class ModuleScan
@@ -41,14 +18,9 @@ public static class ModuleScan
             if (code.Length > PageModuleLoader.MaxModule) continue;
             try
             {
-                var ast = new Parser().ParseModule(code, key);
-                result[key] = ast.Body.Select(statement => statement switch
-                {
-                    ImportDeclaration i => i.Source.Value as string,
-                    ExportNamedDeclaration e => e.Source?.Value as string,
-                    ExportAllDeclaration e => e.Source.Value as string,
-                    _ => null
-                }).Where(s => s != null).Select(s => s!).Distinct().Take(128).ToArray();
+                using var vm = new QuickEngine();
+                string graph = vm.Evaluate(code,key,2).ToString();
+                result[key] = JsonSerializer.Deserialize<Dictionary<string,bool>>(graph)!.Keys.Take(128).ToArray();
             }
             catch (Exception) { result[key] = []; }
         }

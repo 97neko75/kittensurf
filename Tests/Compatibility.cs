@@ -60,7 +60,7 @@ static class Compatibility
         Console.WriteLine($"CORPUS HTML {passed}/{total} ({100.0 * passed / total:F2}%) skipped={skipped}");
         return passed * 5 >= total * 4 ? 0 : 1;
     }
-    public static int JintExpressions()
+    public static int QuickJSExpressions()
     {
         var cases = JsonSerializer.Deserialize<string[][]>(FileText("js.json"))!;
         int passed = 0;
@@ -72,11 +72,11 @@ static class Compatibility
                 using var runtime = JsRuntime.Create(root);
                 runtime.Run("document.getElementById('out').textContent=(" + entry[0] + ");");
                 if (root.Find("out")!.Content == entry[1]) { passed++; continue; }
-                Console.WriteLine($"Jint #{index + 1} {entry[0]} expected {entry[1]} got {root.Find("out")!.Content}");
+                Console.WriteLine($"QuickJS #{index + 1} {entry[0]} expected {entry[1]} got {root.Find("out")!.Content}");
             }
-            catch (Exception ex) { Console.WriteLine($"Jint #{index + 1} {entry[0]}: {ex.Message}"); }
+            catch (Exception ex) { Console.WriteLine($"QuickJS #{index + 1} {entry[0]}: {ex.Message}"); }
         }
-        Console.WriteLine($"RESULT Jint {passed}/{cases.Length} ({100.0 * passed / cases.Length:F2}%)");
+        Console.WriteLine($"RESULT QuickJS {passed}/{cases.Length} ({100.0 * passed / cases.Length:F2}%)");
         return passed * 5 >= cases.Length * 4 ? 0 : 1;
     }
     public static int Run()
@@ -128,7 +128,7 @@ static class Compatibility
         Suite("JS", js, x =>
         {
             var root = Html.Parse("<p id=out></p>");
-            new Script(root).Run("document.getElementById('out').textContent=(" + x + ");");
+            using var quickRuntime = JsRuntime.Create(root); quickRuntime.Run("document.getElementById('out').textContent=(" + x + ");");
             return root.Find("out")!.Content;
         });
         return failures;

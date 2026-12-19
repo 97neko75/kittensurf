@@ -14,7 +14,7 @@ public class Style : Dictionary<string, string>
     public static float Length(string v, float basis, float em, float fallback) => Math.Max(0, Signed(v, basis, em, fallback));
     public static float Signed(string v, float basis, float em, float fallback)
     {
-        var x = v.EndsWith(')') ? CssSyntax.Evaluate(v, basis, em, fallback) : Scalar(v, basis, em, fallback);
+        var x = v.EndsWith(')') ? ComputedValues.Evaluate(v, basis, em, fallback) : Scalar(v, basis, em, fallback);
         return Math.Clamp(x, -8192, 8192);
     }
     internal static float Scalar(string v, float basis, float em, float fallback)
@@ -59,7 +59,7 @@ public partial class Css
     }
     readonly Layer layers = new();
     int layerCount;
-    record Rule(int Order, string[] Parts, int Rank, Style Values, MediaQuery? Media, string? Pseudo, Layer Layer);
+    record Rule(int Order, LibCss.Selector Parts, int Rank, Style Values, MediaQuery? Media, string? Pseudo, Layer Layer);
     public float Viewport { get; set; } = 1024;
     public float ViewportHeight { get; set; } = 768;
     static readonly Regex Screen = new(@"([+-]?(?:\d*\.)?\d+)(vw|vh|vmin|vmax)\b", RegexOptions.NonBacktracking);
@@ -69,58 +69,6 @@ public partial class Css
     {
         get; private set;
     }
-    static readonly Regex Simple = new("""[.#]?(?:[\w-]|\\(?:[0-9a-fA-F]{1,6}\s?|.))+|\*|\[\s*(?:\*\|)?[\w-]+\s*(?:[~|^$*]?=\s*(?:"[^"]*"|'[^']*'|[\w-]+)\s*(?:[iIsS]\s*)?)?\]|:(?:(?:lang|is|where|not|has)\([^()]+\)|nth-(?:last-)?(?:child|of-type)\((?:[\d+n -]+|odd|even)\)|(?:first|last|only)-(?:child|of-type)|target|hover|focus-within|focus|root|checked|disabled|enabled|empty|required|optional|valid|invalid|placeholder-shown|any-link|link)""", RegexOptions.NonBacktracking);
-    static string UnescapeCss(string value) => value.Contains('\\') ? Escape.Replace(value, m =>
-    {
-        var t = m.Groups[1].Value;
-        return int.TryParse(t.Trim(), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int code) ?
-            System.Text.Rune.IsValid(code) && code > 0 ? char.ConvertFromUtf32(code) : "�" : t;
-    }) : value;
-    // Split combinators only outside strings, attributes and functional pseudos.
-    static string[] Parts(string raw)
-    {
-        List<string> parts = [];
-        int start = 0, depth = 0;
-        char quote = '\0';
-        void Flush(int end)
-        {
-            if (end > start) parts.Add(raw[start..end]);
-        }
-        for (int i = 0; i < raw.Length; i++)
-        {
-            char c = raw[i];
-            if (c == '\\')
-            {
-                int count = 0;
-                while (i + 1 < raw.Length && count < 6 && Uri.IsHexDigit(raw[i + 1])) { i++; count++; }
-                if (count == 0 && i + 1 < raw.Length) i++;
-                else if (count > 0 && i + 1 < raw.Length && char.IsWhiteSpace(raw[i + 1])) i++;
-                continue;
-            }
-            if (quote != 0) { if (c == quote) quote = '\0'; continue; }
-            if (c is '\'' or '"') { quote = c; continue; }
-            if (c is '(' or '[') { depth++; continue; }
-            if (c is ')' or ']') { depth--; continue; }
-            if (depth != 0) continue;
-            if (char.IsWhiteSpace(c) || c is '>' or '+' or '~')
-            {
-                Flush(i);
-                if (c is '>' or '+' or '~') parts.Add(c.ToString());
-                while (i + 1 < raw.Length && char.IsWhiteSpace(raw[i + 1])) i++;
-                start = i + 1;
-            }
-        }
-        Flush(raw.Length);
-        return parts.ToArray();
-    }
-    public static IEnumerable<Node> QueryAll(Node root, string selector)
-    {
-        if (!IsValidSelector(selector))
-            return [];
-        var options = CssSyntax.Split(selector, ',').Select(Parts).Where(p => p.Length is > 0 and <= 16).ToArray();
-        return root.DocumentTree().Where(n => n.Element && options.Any(p => Matches(n, p, root.Element ? root : root.Children.FirstOrDefault(c => c.Tag == "html"))));
-    }
-    public static Node? Query(Node root, string selector) => QueryAll(root, selector).FirstOrDefault();
     public bool UsesHover
     {
         get;
@@ -133,8 +81,7 @@ public partial class Css
     {
         UsesHover = text.Contains(":hover");
         UsesFocus = text.Contains(":focus");
-        text = Regex.Replace(text, @"/\*.*?\*/", "", RegexOptions.Singleline | RegexOptions.NonBacktracking);
-        ParseRules(Animations.Extract(text), null, 0, layers);
+        Import(text);
         void Order(Layer layer)
         {
             foreach (var child in layer.Children) Order(child);
@@ -142,92 +89,95 @@ public partial class Css
         }
         Order(layers);
     }
-    void ParseRules(string text, MediaQuery? condition, int depth, Layer layer)
+    sealed record MediaQuery(MediaQuery? Parent, Func<float,float,bool>[] Branches)
     {
-        if (depth > 8)
-            return;
-        foreach (var (selectors, content) in CssSyntax.Rules(text))
+        internal bool Accept(float w,float h)=>(Parent?.Accept(w,h)??true)&&Branches.Any(f=>f(w,h));
+    }
+    void Import(string text)
+    {
+        var groups=new Stack<(MediaQuery? query,Layer layer,bool enabled)>();
+        groups.Push((null,layers,true));
+        List<(string,string)> props=[];
+        string selector="";
+        void FlushRule()
         {
-            string body = content ?? "";
-            if (selectors == "@layer" || selectors.StartsWith("@layer ", StringComparison.OrdinalIgnoreCase))
+            var (media,layer,enabled)=groups.Peek();
+            if(enabled && props.Count>0 && selector.Length>0 && Count<12000)
             {
-                string names = selectors.Length > 6 ? selectors[6..].Trim() : "";
-                if (content == null)
+                var style=Declarations(props);
+                foreach(var branch in LibCss.Compile(selector))
                 {
-                    foreach (var name in CssSyntax.Split(names, ',').Take(256))
-                        if (name.Trim().Length is > 0 and < 128 && name.Trim().Count(c => c == '.') < 8)
-                            layer.Get(name.Trim());
+                    if(Count>=12000)break;
+                    generated |= branch.Pseudo!=null;
+                    if(!index.TryGetValue(branch.Bucket,out var bucket))index[branch.Bucket]=bucket=[];
+                    bucket.Add(new(Count++,branch,branch.Rank,style,media,branch.Pseudo,layer));
                 }
-                else if (names.Length < 128 && !names.Contains(',') && names.Count(c => c == '.') < 8)
-                    ParseRules(body, condition, depth + 1, names == "" ? layer.Anonymous() : layer.Get(names));
-                continue;
             }
-            if (content == null) continue;
-            if (Count >= 12000)
-                return;
-            if (selectors.StartsWith("@media", StringComparison.OrdinalIgnoreCase))
+            props.Clear();selector="";
+        }
+        void EnterGroup(string header)
+        {
+            var (media,layer,enabled)=groups.Peek();
+            if(header.StartsWith("@media",StringComparison.OrdinalIgnoreCase))
+                media=new(media,ComputedValues.Split(header[6..],',').Take(32).Select(Branch).ToArray());
+            else if(header.StartsWith("@supports",StringComparison.OrdinalIgnoreCase))
+                enabled &= Supports(header[9..]);
+            else if(header.StartsWith("@layer",StringComparison.OrdinalIgnoreCase))
             {
-                if (selectors.Length <= 2048)
-                {
-                    var branches = CssSyntax.Split(selectors[6..], ',').Take(32).Select(Branch).ToArray();
-                    ParseRules(body, new MediaQuery(condition, branches), depth + 1, layer);
-                }
-                continue;
+                var name=header[6..].Trim();
+                if(name.Length>128 || name.Count(c=>c=='.')>8) enabled=false;
+                else if(name.Contains(',')){foreach(var part in name.Split(','))layer.Get(part.Trim());}
+                else layer=name.Length==0?layer.Anonymous():layer.Get(name);
             }
-            if (selectors.StartsWith("@supports", StringComparison.OrdinalIgnoreCase))
+            else enabled=false;
+            groups.Push((media,layer,enabled));
+        }
+        // The parser emits BLOCK_CONTENT before START_BLOCK for a nested
+        // prelude, and before END_BLOCK for the last declaration.
+        Stack<(string parent,bool group)> blocks=new();
+        var events=LibCss.Read(text);
+        for(int i=0;i<events.Count;i++)
+        {
+            var e=events[i];
+            switch(e.Event)
             {
-                if (Supports(selectors[9..]))
-                    ParseRules(body, condition, depth + 1, layer);
-                continue;
+                case 2: selector=LibCss.SelectorText(e.Tokens);break;
+                case 3: FlushRule();break;
+                case 4 when e.Text.StartsWith("@keyframes ",StringComparison.OrdinalIgnoreCase):
+                    int start=i+1;
+                    while(i+1<events.Count&&events[i+1].Event!=5)i++;
+                    Animations.Define(e.Text[11..].Trim(),events.GetRange(start,i-start+1));
+                    if(i+1<events.Count)i++;
+                    break;
+                case 4: EnterGroup(e.Text);break;
+                case 5: if(groups.Count>1)groups.Pop();break;
+                case 6: blocks.Push((selector,false));break;
+                case 7:
+                    FlushRule();
+                    if(blocks.TryPop(out var block)){
+                        selector=block.parent;
+                        if(block.group)groups.Pop();
+                    }
+                    break;
+                case 8: case 9: case 10:
+                    if(i+1<events.Count&&events[i+1].Event==6)
+                    {
+                        i++;
+                        var parent=selector;
+                        FlushRule();
+                        var header=LibCss.SelectorText(e.Tokens);
+                        bool group=header.StartsWith('@');
+                        blocks.Push((parent,group));
+                        if(group){EnterGroup(header);selector=parent;}
+                        else if(parent.Length==0)selector=header;
+                        else if(parent.Length<4096&&header.Length<4096&&header.Count(ch=>ch=='&')<=8)
+                            selector=header.Contains('&')?header.Replace("&",":is("+parent+")"):":is("+parent+") "+header;
+                        else selector=":unsupported";
+                    }
+                    else if(e.Text.StartsWith("@layer ")) {EnterGroup(e.Text);groups.Pop();}
+                    else if(selector.Length>0&&LibCss.Property(e) is {} pair)props.Add(pair);
+                    break;
             }
-            if (selectors.StartsWith('@'))
-                continue;
-            (string name, string body)[] nested = [];
-            var rawStyle = body;
-            if (body.Contains('{'))
-            {
-                var flat = new System.Text.StringBuilder();
-                nested = CssSyntax.Blocks(body, flat).Take(256).ToArray();
-                rawStyle = flat.ToString();
-            }
-            var style = Declarations(rawStyle);
-            var branchesToValidate = SelectorList(selectors);
-            if (branchesToValidate.Length == 0 || branchesToValidate.Any(raw =>
-            {
-                string clean = PseudoEnd.Replace(raw, "");
-                if (clean.Length == 0 || char.IsWhiteSpace(clean[^1]) || clean[^1] == '>') clean += "*";
-                return !IsValidSelector(clean.Trim());
-            })) continue;
-            foreach (var raw in CssSyntax.Split(selectors, ','))
-            {
-                if (Count >= 12000)
-                    return;
-                if (raw.Length > 256)
-                    continue;
-                var suffix = PseudoEnd.Match(raw.Trim());
-                string? pseudo = null;
-                var selector = raw.Trim();
-                if (suffix.Success)
-                {
-                    generated = true;
-                    pseudo = suffix.Groups[1].Value.ToLowerInvariant();
-                    selector = selector[..suffix.Index];
-                    if (selector == "" || char.IsWhiteSpace(selector[^1]) || selector[^1] == '>')
-                        selector += "*";
-                }
-                var parts = Parts(selector);
-                if (parts.Length is 0 or > 24)
-                    continue;
-                int rank = Specificity(parts);
-                var token = Tokens(parts[^1]).FirstOrDefault() ?? "";
-                token = UnescapeCss(token);
-                string bucket = token.Length == 0 || token[0] is '[' or ':' ? "*" : token;
-                if (!index.TryGetValue(bucket, out var rules))
-                    index[bucket] = rules = [];
-                rules.Add(new(Count++, parts, rank + (pseudo == null ? 0 : 1), style, condition, pseudo, layer));
-            }
-            if (nested.Length != 0)
-                Nested(selectors, nested, condition, depth + 1, layer);
         }
     }
     IEnumerable<Rule> Candidates(Node node)
@@ -247,15 +197,12 @@ public partial class Css
         result.Sort((x, y) => x.Order.CompareTo(y.Order));
         return result;
     }
-    static Style Declarations(string text)
+    static Style Declarations(IEnumerable<(string Key,string Value)> properties)
     {
         var s = new Style();
-        foreach (var pair in CssSyntax.Split(text, ';'))
+        foreach(var pair in properties)
         {
-            int i = pair.IndexOf(':');
-            if (i < 1)
-                continue;
-            string key = pair[..i].Trim(), value = pair[(i + 1)..].Trim();
+            string key=pair.Key, value=pair.Value;
             if (!key.StartsWith("--"))
                 key = key.ToLowerInvariant();
             if (value.Length == 0 || value.Contains(@"\9") || key.StartsWith('*'))
@@ -264,9 +211,10 @@ public partial class Css
                 value = value[..^10].TrimEnd() + "!important";
             else if (s.Get(key).EndsWith("!important"))
                 continue;
+            if (key is "flex" or "flex-flow" && !value.Contains("var(",StringComparison.OrdinalIgnoreCase) && !ExpandFlex(s, key, value)) continue;
             if (key == "font")
             {
-                var words = CssSyntax.Split(value, ' ').ToArray();
+                var words = ComputedValues.Split(value, ' ').ToArray();
                 for (int j = 0; j < words.Length; j++)
                 {
                     var size = FontSize.Match(words[j]);
@@ -289,7 +237,7 @@ public partial class Css
                 s["list-style-type"] = "none";
             if (key is "margin-inline" or "margin-block" or "padding-inline" or "padding-block" or "inset-inline" or "inset-block" or "place-items" or "place-self" or "place-content")
             {
-                var tokens = CssSyntax.Split(value.Replace("!important", ""), ' ').ToArray();
+                var tokens = ComputedValues.Split(value.Replace("!important", ""), ' ').ToArray();
                 var priority = value.EndsWith("!important") ? "!important" : "";
                 if (tokens.Length is 1 or 2)
                 {
@@ -314,7 +262,7 @@ public partial class Css
             if (key is "border-width" or "border-style" or "border-color")
             {
                 string priority = value.EndsWith("!important") ? "!important" : "";
-                var parts = CssSyntax.Split(value.Replace("!important", ""), ' ').ToArray();
+                var parts = ComputedValues.Split(value.Replace("!important", ""), ' ').ToArray();
                 if (parts.Length is >= 1 and <= 4)
                 {
                     string[] values = [parts[0], parts.ElementAtOrDefault(1) ?? parts[0],
@@ -338,9 +286,9 @@ public partial class Css
             {
                 string priority = value.EndsWith("!important") ? "!important" : "";
                 string raw = value.Replace("!important", "");
-                var layers = CssSyntax.Split(raw, ',').ToArray();
+                var layers = ComputedValues.Split(raw, ',').ToArray();
                 var first = layers.FirstOrDefault() ?? "";
-                var parts = CssSyntax.Split(first, ' ').ToArray();
+                var parts = ComputedValues.Split(first, ' ').ToArray();
                 string? image = parts.FirstOrDefault(t => t.StartsWith("url(", StringComparison.OrdinalIgnoreCase) ||
                     t.StartsWith("linear-gradient(", StringComparison.OrdinalIgnoreCase));
                 if (image != null)
@@ -353,14 +301,14 @@ public partial class Css
                 else s["background-image"] = "none" + priority;
                 var color = parts.LastOrDefault(t => CssColor.TryArgb(t, out _));
                 if (color != null) s["background-color"] = color + priority;
-                else if (raw.TrimStart().StartsWith("var(", StringComparison.Ordinal)) s["background-color"] = raw.Trim() + priority;
+                else if (raw.TrimStart().StartsWith("var(", StringComparison.OrdinalIgnoreCase)) s["background-color"] = raw.Trim() + priority;
                 continue;
             }
             if (key == "background-image" && value.StartsWith("linear-gradient("))
                 key = "background-color";
             if (key is "margin" or "padding" or "inset")
             {
-                var a = CssSyntax.Split(value.Replace("!important", ""), ' ').ToArray();
+                var a = ComputedValues.Split(value.Replace("!important", ""), ' ').ToArray();
                 if (a.Length == 0)
                     continue;
                 var sides = new[] { a[0], a.ElementAtOrDefault(1) ?? a[0], a.ElementAtOrDefault(2) ?? a[0], a.ElementAtOrDefault(3) ?? a.ElementAtOrDefault(1) ?? a[0] };
@@ -381,114 +329,6 @@ public partial class Css
         "multiple", "nohref", "noresize", "noshade", "nowrap", "readonly", "rel", "rev", "rules",
         "scope", "scrolling", "selected", "shape", "target", "text", "type", "valign", "valuetype", "vlink"
     };
-    static bool Is(Node n, string part, Node? scope = null)
-    {
-        if (!n.Element)
-            return false;
-        if (part.StartsWith("*|"))
-            part = part[2..];
-        if (part == "*")
-            return true;
-        if (part.Length == 0)
-            return false;
-        bool TypeMatches(string type) => Foreign.Namespace(n) == "" ? n.Tag.Equals(type, StringComparison.OrdinalIgnoreCase) :
-            Foreign.Name(n).Equals(type, StringComparison.Ordinal);
-        if (char.IsLetter(part[0]) && !part.Contains('\\') && !part.Contains('.') && !part.Contains('#') && !part.Contains(':') && !part.Contains('['))
-            return TypeMatches(part);
-        if (part[0] == '#' && n["id"].Length == 0 || part[0] == '.' && n["class"].Length == 0)
-            return false;
-        var tokens = Tokens(part);
-        if (tokens.Count == 0)
-            return false;
-        foreach (string x in tokens)
-        {
-            if (x[0] == '[')
-            {
-                if (!AttributeSelector(x, out var name, out var operation, out var wanted, out var flag))
-                    return false;
-                bool anyNamespace = x[1..].TrimStart().StartsWith("*|", StringComparison.Ordinal);
-                bool html = Foreign.Namespace(n) == "";
-                var comparison = html ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-                bool MatchesAttribute(string key, string actual)
-                {
-                    string local = key;
-                    if (!html && key.Contains(':') && key.Split(':', 2) is [var prefix, var suffix] && prefix is "xlink" or "xml" or "xmlns")
-                    {
-                        if (!anyNamespace) return false;
-                        local = suffix;
-                    }
-                    else if (!html && Foreign.Attribute(n, key) != key) local = Foreign.Attribute(n, key);
-                    if (!local.Equals(name, comparison)) return false;
-                    if (operation == "") return true;
-                    bool insensitive = flag == "i" || flag == "" && html && HtmlInsensitive.Contains(name);
-                    var cmp = insensitive ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-                    return operation[0] switch
-                    {
-                        '^' => wanted != "" && actual.StartsWith(wanted, cmp),
-                        '$' => wanted != "" && actual.EndsWith(wanted, cmp),
-                        '*' => wanted != "" && actual.Contains(wanted, cmp),
-                        '~' => wanted != "" && actual.Split().Any(v => v.Equals(wanted, cmp)),
-                        '|' => actual.Equals(wanted, cmp) || actual.StartsWith(wanted + "-", cmp),
-                        _ => actual.Equals(wanted, cmp)
-                    };
-                }
-                if (!n.Attr.Any(pair => MatchesAttribute(pair.Key, pair.Value)))
-                    return false;
-            }
-            else if (x[0] == ':')
-            {
-                if (!Pseudo(n, x, scope))
-                    return false;
-            }
-            else if (!(x[0] switch
-            {
-                '*' => true,
-                '#' => n["id"] == UnescapeCss(x[1..]),
-                '.' => n["class"].Split().Contains(UnescapeCss(x[1..])),
-                _ => TypeMatches(UnescapeCss(x))
-            }))
-                return false;
-        }
-        return true;
-    }
-    static bool Matches(Node n, string[] parts, Node? scope = null)
-    {
-        bool MatchAt(Node current, int i)
-        {
-            if (i < 0 || !Is(current, parts[i], scope))
-                return false;
-            if (i == 0)
-                return true;
-            string op = parts[i - 1];
-            int next = op is ">" or "+" or "~" ? i - 2 : i - 1;
-            if (next < 0)
-                return false;
-            var parent = current.Parent;
-            if (parent == null)
-                return false;
-            if (op == ">")
-                return MatchAt(parent, next);
-            if (op is "+" or "~")
-            {
-                for (int j = parent.Children.IndexOf(current) - 1; j >= 0; j--)
-                {
-                    var sibling = parent.Children[j];
-                    if (!sibling.Element)
-                        continue;
-                    if (MatchAt(sibling, next))
-                        return true;
-                    if (op == "+")
-                        return false;
-                }
-                return false;
-            }
-            for (var ancestor = parent; ancestor != null; ancestor = ancestor.Parent)
-                if (MatchAt(ancestor, next))
-                    return true;
-            return false;
-        }
-        return parts.Length > 0 && MatchAt(n, parts.Length - 1);
-    }
     public Style Compute(Node n, Style? parent, string? pseudo = null)
     {
         var s = new Style();
@@ -617,7 +457,7 @@ public partial class Css
             if (r.Pseudo == pseudo && (r.Media?.Accept(Viewport, ViewportHeight) ?? true) && Matches(n, r.Parts))
                 Apply(r.Values, r.Rank, r.Layer);
         if (pseudo == null)
-            Apply(Declarations(n["style"]), 0, null, true);
+            Apply(Declarations(LibCss.Inline(n["style"])), 0, null, true);
         foreach (var k in s.Keys.ToArray())
         {
             if (s[k] == "inherit" || s[k] == "unset" && k is "color" or "font-size" or "text-align")
@@ -627,9 +467,16 @@ public partial class Css
                 s.Remove(k);
                 continue;
             }
-            if (k.StartsWith("--") || !s[k].Contains("var("))
+            if (k.StartsWith("--") || !s[k].Contains("var(",StringComparison.OrdinalIgnoreCase))
                 continue;
-            s[k] = CssSyntax.Substitute(s, s[k]) ?? "";
+            s[k] = ComputedValues.Substitute(s, s[k]) ?? "";
+            if (k is "flex" or "flex-flow" && s[k].Length != 0)
+            {
+                var expansion = new Style();
+                if (ExpandFlex(expansion,k,s[k]))
+                    foreach (var (name,value) in expansion)
+                        if (scores.GetValueOrDefault(name,-1) < scores[k]) s[name] = value;
+            }
         }
         Logical(s, scores);
         float size = Math.Clamp(Style.Length(s.Get("font-size"), parent?.Size ?? 16, parent?.Size ?? 16, 16), 6, 160);

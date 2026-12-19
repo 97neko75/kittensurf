@@ -12,7 +12,7 @@ public static partial class Tracks
             float min = 0;
             if (text.StartsWith("minmax(") && text.EndsWith(')'))
             {
-                var range = CssSyntax.Split(text[7..^1], ',').Select(t => t.Trim()).ToArray();
+                var range = ComputedValues.Split(text[7..^1], ',').Select(t => t.Trim()).ToArray();
                 if (range.Length == 2)
                 {
                     min = Style.Length(range[0], width, em, 0);
@@ -26,7 +26,7 @@ public static partial class Tracks
             return (Math.Max(min, Style.Length(text, width, em, 0)), 0);
         }
         var tracks = new List<(float min, float fr)>();
-        foreach (var word in CssSyntax.Split(spec, ' '))
+        foreach (var word in ComputedValues.Split(spec, ' '))
         {
             if (tracks.Count >= 64)
                 break;
@@ -37,10 +37,10 @@ public static partial class Tracks
                 tracks.Add(Track(word));
                 continue;
             }
-            var args = CssSyntax.Split(word[7..^1], ',').Select(t => t.Trim()).ToArray();
+            var args = ComputedValues.Split(word[7..^1], ',').Select(t => t.Trim()).ToArray();
             if (args.Length != 2)
                 continue;
-            var group = CssSyntax.Split(args[1], ' ').Take(64).Select(Track).ToArray();
+            var group = ComputedValues.Split(args[1], ' ').Take(64).Select(Track).ToArray();
             if (group.Length == 0)
                 continue;
             int repeats;
